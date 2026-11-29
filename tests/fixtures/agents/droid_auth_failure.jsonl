@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","cwd":"/workspace","session_id":"b1aa72d0-0b2b-4e68-8dce-5a30508e7e97","tools":["Read","LS","Execute","Edit"],"model":"claude-opus-5-5","reasoning_effort":"high"}
+{"type":"error","source":"cli","message":"Error: Authentication failed. Please log in using /login or set a valid FACTORY_API_KEY environment variable.","timestamp":1795872962357,"session_id":"b1aa72d0-0b2b-4e68-8dce-5a30508e7e97"}

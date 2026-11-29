@@ -4,22 +4,22 @@ Each adapter installs a **pinned** CLI version into the agent image layer (on
 the platform's pinned Node.js where the CLI needs it) and runs it once per
 trial, non-interactively, in the workspace. Flags and output formats below were
 checked against the official docs and against the pinned CLI itself (`--help`
-and its output) on 2026-11-13 (Amp on 2026-11-21, `agy` on 2026-11-22). Bumping
-a version means re-checking this page.
+and its output) on 2026-11-13 (Amp on 2026-11-21, `agy` on 2026-11-22, `droid`
+on 2026-11-28). Bumping a version means re-checking this page.
 
 In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
-`agy`, `opencode`, `amp`) is the **harness**, and its pinned CLI version is the
-**harness version**.
+`agy`, `opencode`, `amp`, `droid`) is the **harness**, and its pinned CLI
+version is the **harness version**.
 
-| | Claude Code | Codex CLI | OpenCode | Amp |
-| --- | --- | --- | --- | --- |
-| Adapter name | `claude` | `codex` | `opencode` | `amp` |
-| Pinned version | `@anthropic-ai/claude-code@2.1.323` | `@openai/codex@0.167.2` | `opencode-ai@1.19.5` | `@ampcode/cli@0.0.1795276835-g0feb0c` |
-| Command | `claude --print --output-format json --permission-mode bypassPermissions --strict-mcp-config` | `codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox --cd <workdir>` | `opencode run --format json --auto` | `amp --stream-json --executor local --execute <prompt>` |
-| Model | `--model <alias or id>` | `--model <id>` | `--model <provider>/<model>` (required form) | `--model <provider>/<model>`, or `--mode low\|medium\|high\|ultra` |
-| Reasoning effort | `--effort low\|medium\|high\|xhigh\|max` | `--config model_reasoning_effort="<level>"` | `--variant <variant>` (provider-specific) | `--effort <level>` |
-| Output | one JSON result object | JSONL events | JSONL events | JSONL events |
-| Updates off | `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | pinned install | `OPENCODE_DISABLE_AUTOUPDATE` | `AMP_SKIP_UPDATE_CHECK` |
+| | Claude Code | Codex CLI | OpenCode | Amp | Factory Droid |
+| --- | --- | --- | --- | --- | --- |
+| Adapter name | `claude` | `codex` | `opencode` | `amp` | `droid` |
+| Pinned version | `@anthropic-ai/claude-code@2.1.323` | `@openai/codex@0.167.2` | `opencode-ai@1.19.5` | `@ampcode/cli@0.0.1795276835-g0feb0c` | standalone Linux `1.23.0` |
+| Command | `claude --print --output-format json --permission-mode bypassPermissions --strict-mcp-config` | `codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox --cd <workdir>` | `opencode run --format json --auto` | `amp --stream-json --executor local --execute <prompt>` | `droid exec --output-format stream-json --cwd <workdir> --auto medium --disable-builtin-skills` |
+| Model | `--model <alias or id>` | `--model <id>` | `--model <provider>/<model>` (required form) | `--model <provider>/<model>`, or `--mode low\|medium\|high\|ultra` | `--model <id>` (Factory model ID; the CLI default is `claude-opus-5-5`) |
+| Reasoning effort | `--effort low\|medium\|high\|xhigh\|max` | `--config model_reasoning_effort="<level>"` | `--variant <variant>` (provider-specific) | `--effort <level>` | `--reasoning-effort <level>` (model-dependent) |
+| Output | one JSON result object | JSONL events | JSONL events | JSONL events | JSONL events |
+| Updates off | `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | pinned install | `OPENCODE_DISABLE_AUTOUPDATE` | `AMP_SKIP_UPDATE_CHECK` | `FACTORY_DROID_AUTO_UPDATE_ENABLED=false` |
 
 Permission prompts are turned off in every CLI: the trial container is the
 execution boundary and the agent runs as a non-root user. It shares a per-trial
@@ -27,21 +27,22 @@ network with its services and can make outbound HTTPS requests.
 
 ## What each agent reports
 
-| Metric | Claude Code | Codex CLI | OpenCode | Amp |
-| --- | --- | --- | --- | --- |
-| Input / cached / output tokens | yes | yes | yes, summed over model steps | yes, summed over assistant messages |
-| Reasoning tokens | yes (`thinking_tokens`) | yes (`reasoning_output_tokens`) | yes | **unavailable** |
-| Cost | yes (`total_cost_usd`) | **unavailable** | yes, summed over steps | **unavailable** |
-| Turns | agentic turns (`num_turns`) | **unavailable** | model steps | agent turns (`num_turns`) |
-| Model actually used | yes, from `modelUsage` (main model; helpers listed in the note) | **unavailable** | **unavailable** | **unavailable**: a mode routes across models, and the init message only echoes the requested mode or model |
-| Usage / rate limits | result text such as "Usage limit reached" | `error` / `turn.failed` such as "You've hit your usage limit" | `error` events, HTTP 429 | result errors such as "Out of credits" or "Rate limit exceeded" |
+| Metric | Claude Code | Codex CLI | OpenCode | Amp | Factory Droid |
+| --- | --- | --- | --- | --- | --- |
+| Input / cached / output tokens | yes | yes | yes, summed over model steps | yes, summed over assistant messages | yes, from the final `completion.usage` |
+| Reasoning tokens | yes (`thinking_tokens`) | yes (`reasoning_output_tokens`) | yes | **unavailable** | yes (`thinking_tokens`, reported separately) |
+| Cost | yes (`total_cost_usd`) | **unavailable** | yes, summed over steps | **unavailable** | **unavailable**: Factory credits are kept separately, not as USD |
+| Turns | agentic turns (`num_turns`) | **unavailable** | model steps | agent turns (`num_turns`) | `numTurns` from the completion event |
+| Model actually used | yes, from `modelUsage` (main model; helpers listed in the note) | **unavailable** | **unavailable** | **unavailable**: a mode routes across models, and the init message only echoes the requested mode or model | yes, from `system/init.model` when the run completes |
+| Usage / rate limits | result text such as "Usage limit reached" | `error` / `turn.failed` such as "You've hit your usage limit" | `error` events, HTTP 429 | result errors such as "Out of credits" or "Rate limit exceeded" | `error` events such as "usage limit" or "out of credits" |
 
 Notes:
 
 - **Tokens are normalised** to "all input tokens, of which cached". Anthropic,
-  Amp and OpenCode count cache reads and writes outside `input_tokens`, so the
-  adapters add them back; Codex already includes cached tokens. Counts are
-  still only comparable within one `accounting_scheme`.
+  Amp, OpenCode and Droid count cache reads and writes outside `input_tokens`,
+  so the adapters add them back; Codex already includes cached tokens. Counts
+  are still only comparable within one `accounting_scheme`; Droid leaves the
+  scheme unset because it routes across Factory-managed models.
 - **Cost under a subscription** is always recorded as unavailable by the
   orchestrator; a figure the CLI prints anyway is kept separately.
 - Anything an agent does not report is **unavailable**, never zero.
@@ -86,6 +87,58 @@ normalised to "all input tokens, of which cached", like the Anthropic adapter.
 Rate limits and exhausted credits in the result are flagged. The pinned CLI
 exits 0 for a result error (for example an unknown model), so the error text is
 recorded on the trial and the trial then fails on its acceptance tests.
+
+## Factory Droid (`droid`)
+
+Select `droid` (or `droid:<model>` to pin a model). The trial image downloads
+the official standalone Linux CLI **1.23.0**, verifies its published SHA-256,
+and installs it root-owned in `/usr/local/bin`. Linux x86_64 and ARM64 are
+supported; an x86_64 host without AVX2 gets the published `x64-baseline` build.
+The CLI needs glibc, so an Alpine or other musl base fails the image build
+instead of producing an image whose agent cannot start. A background
+self-update cannot replace the pinned binary: it is outside the agent user's
+home and `FACTORY_DROID_AUTO_UPDATE_ENABLED=false` disables the in-process
+updater.
+
+API-key auth only. Create a Factory API key at
+<https://app.factory.ai/settings/api-keys> (`fk-...`), put `FACTORY_API_KEY` in
+the host environment, and run with `auth_mode: api_key`. The key is injected
+per trial and never baked into the image, written to results, or included in
+the stored command line. Factory's interactive sign-in needs a browser and a
+terminal, so a fresh trial container cannot use it; `subscription` is rejected
+at preflight rather than silently falling back to API-key billing. See
+`examples/droid-api-key.yaml`.
+
+The adapter runs `droid exec --output-format stream-json --cwd <workdir>
+--auto medium --disable-builtin-skills`. `--auto medium` is the explicit
+workspace-mutation permission: it allows file edits, trusted package installs,
+builds and local test commands, and blocks remote writes and deployments. The
+trial container is the isolation boundary: the CLI runs as the non-root
+benchmark user with a per-trial workspace, network and credentials.
+`--disable-builtin-skills` keeps the standard setup, and a fresh Factory home
+means no user MCP servers, custom droids or settings are loaded.
+
+`--model` takes a Factory model ID, for example `claude-opus-5-5`; without it
+the CLI's default model is used. `--reasoning-effort` is passed through, and
+the levels a model accepts are model-dependent. The requested model is always
+recorded by the harness. The `system/init` event reports the model Droid
+resolved; the adapter records it as the model used only when the run also
+produced a completion event, because a run that fails at authentication never
+calls a model.
+
+The adapter reads `completion.usage`: `input_tokens`, `output_tokens`,
+`cache_read_input_tokens`, `cache_creation_input_tokens`, `thinking_tokens`
+and `factory_credits`. Cache reads and writes are added back into
+`input_tokens` so it means all input, of which `cached_input_tokens`; thinking
+tokens are recorded separately, and `total_tokens` is derived as input + output
+because Droid does not report a total. Cost is **unavailable**: Factory credits
+are not USD, so they are preserved in the raw usage and named in the cost note,
+never converted to dollars. The token
+accounting scheme is left unset because Droid routes across Factory-managed
+models. A failed run before inference reports a zeroed usage object; the
+adapter records that as unavailable, not as zero usage. `error` events (for
+example an invalid key or an exhausted usage limit) are recorded on the trial,
+and a stream with no completion event is a failure even if the process exits 0.
 
 ## Google Antigravity (`agy`)
 
@@ -152,10 +205,13 @@ records that as unavailable, not as zero usage.
 
 - MCP servers (`best_ecosystem` tooling). Claude Code runs with
   `--strict-mcp-config`, so no MCP server is loaded in any mode yet. `agy`
-  denies all MCP tools with `mcp(*)`.
+  denies all MCP tools with `mcp(*)`; `droid` starts with a fresh Factory home
+  and loads none.
 - Antigravity subscription/account auth: blocked because a fresh trial
   container has no supported headless credential path (see above). Custom
   endpoints and remote agents are also out of scope; this adapter is API-key
   only.
+- Droid custom endpoints (BYOK models in `~/.factory/settings.json`) and remote
+  agents: this adapter runs Factory-managed inference only.
 - Checking credentials before a trial: it would cost a model call, so a bad
   credential shows up as an `agent_error` on the first trial.

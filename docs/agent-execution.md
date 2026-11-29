@@ -59,8 +59,8 @@ host when the trial container is created.
 
 Each adapter supplies these through `default_auth(mode)`. They were checked
 against each CLI's official documentation and its pinned version (2026-11-13;
-Amp on 2026-11-21, `agy` on 2026-11-22). You can override any of them per agent
-in the experiment file.
+Amp on 2026-11-21, `agy` on 2026-11-22, `droid` on 2026-11-28). You can
+override any of them per agent in the experiment file.
 
 | Agent | Subscription | API key |
 | --- | --- | --- |
@@ -69,10 +69,18 @@ in the experiment file.
 | OpenCode | file `~/.local/share/opencode/auth.json` (created by `opencode auth login`) | env named by the adapter option `api_key_env`, default `ANTHROPIC_API_KEY` |
 | Google Antigravity (`agy`) | **not supported** (official headless auth needs an interactive sign-in plus a Linux keyring; the container file-token path is not read back) | env `GEMINI_API_KEY`; the image sets `modelProvider: gemini` in `~/.gemini/antigravity-cli/settings.json` |
 | Amp | **not supported** | env `AMP_API_KEY` (an access token from Amp Settings, or a service account's key) |
+| Factory Droid (`droid`) | **not supported** (Factory's interactive sign-in needs a browser and a terminal, which a fresh trial container does not have) | env `FACTORY_API_KEY` (a Factory API key from Factory Settings, `fk-...`) |
 
 Amp has no subscription/login-file mode: `amp login` stores a short-lived
 session token that the CLI cannot refresh from an environment variable, so an
 Amp experiment must use `auth_mode: api_key`.
+
+Droid has no browserless login either. It authenticates headlessly with
+`FACTORY_API_KEY`; the adapter rejects `subscription` at preflight instead of
+falling back to API-key billing. The key is injected per trial and never
+written to the image, results or the stored command line. Droid bills in
+Factory credits rather than USD, so its cost metric stays unavailable and the
+reported credits are kept in the raw usage and the cost note.
 
 Only the variables for the chosen mode are passed into the container. That
 matters for Claude Code, where `ANTHROPIC_API_KEY` would otherwise take
