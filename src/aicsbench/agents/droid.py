@@ -35,12 +35,13 @@ output formats, authentication) and the pinned CLI itself (``droid --version``,
 * ``FACTORY_DROID_AUTO_UPDATE_ENABLED=false`` keeps the pinned binary from
   updating itself. The standalone Linux build needs glibc (Debian/Ubuntu); the
   image layer refuses Alpine and other musl bases.
-* Custom endpoints (BYOK models in ``~/.factory/settings.json``) are not
-  supported by this adapter.
+* OpenAI BYOK uses a custom model in ``~/.factory/settings.json``; its key
+  is referenced by environment variable, never written to the settings file.
 """
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -56,7 +57,7 @@ from aicsbench.agents.registry import register_agent
 from aicsbench.config.auth import AgentAuthConfig
 from aicsbench.config.experiment import EndpointConfig
 from aicsbench.environment.base import AgentImageLayer, CommandResult, CommandRunner
-from aicsbench.errors import ConfigurationError
+from aicsbench.errors import AgentExecutionError, ConfigurationError
 from aicsbench.models.enums import AuthMode, MetricSource
 from aicsbench.models.metrics import Metric, TokenUsage, UsageMetrics
 
@@ -150,7 +151,9 @@ class DroidAdapter(CliAgentAdapter):
         return AgentAuthConfig(mode=mode, env=["FACTORY_API_KEY"])
 
     def endpoint_auth(self, endpoint: EndpointConfig) -> AgentAuthConfig:
-        raise ConfigurationError("droid does not support custom endpoints")
+        if endpoint.provider != "openai":
+            raise ConfigurationError("droid BYOK supports only the openai provider")
+        return AgentAuthConfig(mode=AuthMode.API_KEY, env=["FACTORY_API_KEY", endpoint.api_key_env])
 
     def validate_options(self, options: dict[str, Any]) -> None:
         if options:
@@ -158,7 +161,11 @@ class DroidAdapter(CliAgentAdapter):
 
     def build_command(self, task: AgentTask) -> list[str]:
         if task.endpoint is not None:
-            raise ConfigurationError("droid does not support custom endpoints")
+            self.endpoint_auth(task.endpoint)
+            if not task.model:
+                raise ConfigurationError("droid OpenAI BYOK requires an explicit model")
+            if task.reasoning_effort:
+                raise ConfigurationError("droid reasoning effort does not apply to custom models")
         cmd = [
             self.executable,
             "exec",
@@ -174,7 +181,7 @@ class DroidAdapter(CliAgentAdapter):
             "--disable-builtin-skills",
         ]
         if task.model:
-            cmd += ["--model", task.model]
+            cmd += ["--model", "custom:AICSbench-0" if task.endpoint else task.model]
         if task.reasoning_effort:
             cmd += ["--reasoning-effort", task.reasoning_effort]
         return [*cmd, "--", task.prompt]
@@ -289,6 +296,35 @@ class DroidAdapter(CliAgentAdapter):
         return usage_metrics, reported_model
 
     def run(self, task: AgentTask, runner: CommandRunner) -> AgentRunResult:
+        if task.endpoint is not None:
+            self.build_command(task)  # Validate before writing settings.
+            settings = json.dumps(
+                {
+                    "customModels": [
+                        {
+                            "model": task.model,
+                            "displayName": "AICSbench",
+                            "baseUrl": task.endpoint.base_url,
+                            "apiKey": "${" + task.endpoint.api_key_env + "}",
+                            "provider": "openai",
+                        }
+                    ]
+                }
+            )
+            setup = runner.run(
+                [
+                    "sh",
+                    "-c",
+                    'umask 077; mkdir -p "$HOME/.factory" && '
+                    'printf %s "$1" > "$HOME/.factory/settings.json"',
+                    "sh",
+                    settings,
+                ],
+                timeout_seconds=60,
+                workdir=task.workdir,
+            )
+            if not setup.ok:
+                raise AgentExecutionError("could not configure Droid OpenAI BYOK settings")
         result = super().run(task, runner)
         if result.error and result.error.startswith("no completion event"):
             # Invalid flags and similar startup failures are printed to stderr

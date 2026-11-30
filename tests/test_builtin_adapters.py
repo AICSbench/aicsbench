@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -278,13 +279,41 @@ def test_droid_command(tmp_path: Path) -> None:
     assert cmd[-2:] == ["--", "Build the API"]
 
 
-def test_droid_rejects_custom_endpoints_and_unknown_options(tmp_path: Path) -> None:
+def test_droid_openai_byok(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="openai", base_url="https://api.openai.com/v1", api_key_env="OPENAI_API_KEY"
+    )
+    adapter = DroidAdapter()
+    runner = StubRunner((SAMPLES / "droid_success.jsonl").read_text())
+    result = adapter.run(task(tmp_path, model="gpt-5", endpoint=endpoint), runner)
+    assert result.succeeded
+    settings = json.loads(runner.calls[0]["command"][-1])
+    assert settings["customModels"] == [
+        {
+            "model": "gpt-5",
+            "displayName": "AICSbench",
+            "baseUrl": endpoint.base_url,
+            "apiKey": "${OPENAI_API_KEY}",
+            "provider": "openai",
+        }
+    ]
+    assert result.command[result.command.index("--model") + 1] == "custom:AICSbench-0"
+    assert adapter.endpoint_auth(endpoint).env == ["FACTORY_API_KEY", "OPENAI_API_KEY"]
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        adapter.build_command(task(tmp_path, endpoint=endpoint))
+    with pytest.raises(ConfigurationError, match="reasoning effort"):
+        adapter.build_command(
+            task(tmp_path, model="gpt-5", endpoint=endpoint, reasoning_effort="high")
+        )
+
+
+def test_droid_rejects_other_endpoints_and_unknown_options(tmp_path: Path) -> None:
     endpoint = EndpointConfig(
         provider="openrouter", base_url="https://example.com", api_key_env="K"
     )
-    with pytest.raises(ConfigurationError, match="custom endpoints"):
+    with pytest.raises(ConfigurationError, match="only the openai provider"):
         DroidAdapter().build_command(task(tmp_path, model="claude-opus-5-5", endpoint=endpoint))
-    with pytest.raises(ConfigurationError, match="custom endpoints"):
+    with pytest.raises(ConfigurationError, match="only the openai provider"):
         DroidAdapter().endpoint_auth(endpoint)
     with pytest.raises(ValueError, match="unknown droid options"):
         DroidAdapter().validate_options({"autonomy": "high"})

@@ -109,6 +109,28 @@ terminal, so a fresh trial container cannot use it; `subscription` is rejected
 at preflight rather than silently falling back to API-key billing. See
 `examples/droid-api-key.yaml`.
 
+For OpenAI BYOK, set both `FACTORY_API_KEY` and `OPENAI_API_KEY` in the host
+environment and configure the agent as follows:
+
+```yaml
+agents:
+  - agent: droid
+    model: gpt-5
+    endpoint:
+      provider: openai
+      base_url: https://api.openai.com/v1
+      api_key_env: OPENAI_API_KEY
+auth_mode: api_key
+```
+
+Droid Exec documents Factory API-key authentication even for headless runs;
+OpenAI BYOK does not replace it here. Factory API keys require a paid Factory
+subscription. Free-account headless authentication is not verified. OpenAI
+API usage is billed separately. The model must be explicit, and Droid's
+`reasoning_effort` flag does not apply to custom models. Only OpenAI endpoints
+are supported. The generated settings reference the key by environment name,
+not its value.
+
 The adapter runs `droid exec --output-format stream-json --cwd <workdir>
 --auto medium --disable-builtin-skills`. `--auto medium` is the explicit
 workspace-mutation permission: it allows file edits, trusted package installs,
@@ -211,7 +233,6 @@ records that as unavailable, not as zero usage.
   container has no supported headless credential path (see above). Custom
   endpoints and remote agents are also out of scope; this adapter is API-key
   only.
-- Droid custom endpoints (BYOK models in `~/.factory/settings.json`) and remote
-  agents: this adapter runs Factory-managed inference only.
+- Droid remote agents and non-OpenAI BYOK endpoints are not supported.
 - Checking credentials before a trial: it would cost a model call, so a bad
   credential shows up as an `agent_error` on the first trial.
