@@ -111,6 +111,7 @@ prompt_template: |
 supported_stacks:
   - fastapi
   - fastapi-latest
+  - laravel-postgres
   - express
   - express-latest
   - rails

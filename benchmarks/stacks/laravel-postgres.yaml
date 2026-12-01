@@ -1,0 +1,30 @@
+id: laravel-postgres
+language: php
+language_version: "8.3"
+framework: laravel
+framework_version: "11"
+description: PHP 8.3 with Composer and Laravel 11, backed by PostgreSQL.
+dockerfile: laravel-postgres/Dockerfile
+build_context: laravel-postgres/
+workdir: /workspace
+environment_notes: |
+  - PostgreSQL 16 runs at postgres:5432. Set DB_URL from the provided DATABASE_URL
+    before both migrations and server startup; Laravel's PostgreSQL config reads DB_URL.
+  - PHP 8.3 with pdo_pgsql, zip, intl, bcmath and pcntl, and Composer 2.8 are installed.
+    Create the Laravel 11 project in the current directory (which already contains .git).
+  - In start.sh, use php artisan serve --no-reload so the server keeps database environment
+    variables. Set PHP_CLI_SERVER_WORKERS if using the PHP development server for concurrency.
+  - Register routes without Laravel's default /api prefix.
+env:
+  DB_CONNECTION: pgsql
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+version_probes:
+  language: [sh, -lc, "php -r \"echo PHP_VERSION;\""]
+  framework: [sh, -lc, "php -r \"require 'vendor/autoload.php'; echo Illuminate\\Foundation\\Application::VERSION;\""]
+services:
+  - name: postgres
+    image: postgres:16.4-alpine
+    env: {POSTGRES_USER: bench, POSTGRES_PASSWORD: bench, POSTGRES_DB: bench}
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources: {cpus: 2, memory: 4g}
