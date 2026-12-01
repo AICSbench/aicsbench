@@ -1,0 +1,56 @@
+id: laravel-rust
+language: rust
+language_version: "1.100.1"
+framework: laravel-rust
+framework_version: "0.1.2"
+description: Rust 1.100.1 and Laravel for Rust 0.1.2 (beta), backed by PostgreSQL 18.7.
+# Checked on 2026-12-01: laravel-rust 0.1.2 is the newest crate (rust-version 1.99),
+# laravel/rust v0.1.2 the newest starter app, Laravel CLI 0.3.0 the installer's
+# release, and Rust 1.100.1 the current stable toolchain. The image fetches the
+# starter that `laravel new --rust` downloads, without its npm install, pins
+# laravel-rust =0.1.2 with the committed Cargo.lock and prebuilds the dependencies.
+dockerfile: laravel-rust/Dockerfile
+build_context: laravel-rust/
+workdir: /workspace
+environment_notes: |
+  - The Laravel for Rust starter app (laravel/rust v0.1.2) is in the current directory,
+    with laravel-rust pinned to =0.1.2 in Cargo.toml and Cargo.lock. Its dependencies
+    are already compiled. Read the framework guidance in AGENTS.md and .agents/skills/.
+    The Markdown docs for laravel-rust 0.1.2 are in /opt/laravel-rust-docs (start with
+    documentation.md); the published crate does not include the docs directory that
+    the skills' docs-path.sh script looks for.
+  - The `laravel` CLI is not installed and not needed: use `cargo run -- <command>`,
+    such as `cargo run -- migrate` or `cargo run -- route:list`. The starter's
+    React/Inertia frontend is not installed or built; these tasks only need the JSON
+    API, so skip npm.
+  - PostgreSQL 18.7 is running at host "postgres", port 5432. DB_CONNECTION and
+    DATABASE_URL in the environment point at it and take precedence over .env.
+  - SERVER_HOST=0.0.0.0 and SERVER_PORT=8000 are set, so the application's `serve`
+    command (the default when the binary gets no command) listens on 0.0.0.0:8000.
+  - Build the binary while you work. start.sh runs offline, so it should run the
+    built binary's `migrate --force` and then serve, not compile.
+  - The required HTTP paths have no /api prefix. Laravel for Rust adds /api to
+    src/routes/api.rs routes by default; register the routes without that prefix.
+setup_commands:
+  - [sh, -ec, "cp -a /opt/laravel-rust-starter/. /workspace/"]
+  - [sh, -ec, "cargo build --locked && ./target/debug/laravel-rust-skeleton key:generate"]
+version_probes:
+  language: [sh, -ec, "version=$(rustc --version); echo \"$version\" | cut -d ' ' -f 2"]
+  framework: [sh, -ec, "sed -n '/^name = \"laravel-rust\"$/{n;s/^version = \"\\(.*\\)\"$/\\1/p;}' Cargo.lock"]
+env:
+  DB_CONNECTION: postgres
+  DATABASE_URL: postgres://bench:bench@postgres:5432/bench
+  SERVER_HOST: 0.0.0.0
+  SERVER_PORT: "8000"
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources:
+  cpus: 2
+  memory: 4g
