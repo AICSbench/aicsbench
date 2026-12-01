@@ -1,0 +1,133 @@
+id: order-fulfillment-api-v2
+name: Multi-Warehouse Order Fulfillment & Returns API
+version: "1"
+description: >
+  Build a persistent JSON API that splits orders across warehouses, queues unfilled demand,
+  and allocates new or released inventory to waiting orders.
+
+functional_requirements:
+  - >-
+    A stock position belongs to one (warehouse, sku) pair. GET /inventory/{warehouse}/{sku}
+    returns 200 with {"warehouse": string, "sku": string, "available": integer, "reserved": integer}.
+    POST /replenishments accepts {"warehouse": string, "sku": string, "quantity": integer}.
+    Create the position if needed, add the quantity to available, allocate to backorders as specified
+    below, and return 201 with the final stock position. No separate warehouse or SKU setup is needed.
+  - >-
+    POST /orders accepts {"items": [{"sku": string, "quantity": integer}, ...]} with at least one
+    line and no repeated SKU. For each line, reserve from available positions for that SKU in
+    ascending ASCII warehouse order, taking as much as possible from each until the line is filled
+    or no stock is left. Convert any shortfall to backordered units; even a SKU never stocked can
+    be ordered. Return 201 with the order. Use a positive server-assigned integer id that increases
+    in the creation order of accepted orders; concurrent creations may be serialized in either order.
+  - >-
+    Whenever stock becomes available through replenishment, cancellation, or return, use that
+    position to fill backordered units of its SKU before committing. Allocate as many units as
+    possible to each eligible order in ascending order id (the FIFO tie-breaker even for orders
+    created at the same time), then move to the next until no stock or demand remains. Do not
+    reassign existing reservations. Reserving moves units from available to reserved. The stock
+    counters always describe the whole position, including allocations to different orders.
+  - >-
+    GET /orders/{id} returns 200 with {"id": integer, "cancelled": boolean, "items": [lines]}.
+    Each line has {"sku": string, "quantity": integer, "backordered": integer, "allocations": [allocations]}.
+    An allocation has {"warehouse": string, "reserved": integer, "shipped": integer, "returned": integer}.
+    Return lines and allocations in ascending ASCII SKU and warehouse order respectively. Start with
+    cancelled false and shipped and returned zero. Keep one cumulative allocation per warehouse on
+    a line, including allocations with no units left reserved; a never-allocated line has [].
+    Until cancellation, backordered equals quantity minus total reserved and total shipped for
+    that line. Returns do not undo shipped units or reopen demand. Keep the original quantity.
+  - >-
+    POST /orders/{id}/ship accepts {"warehouse": string, "sku": string, "quantity": integer}.
+    Consume only that allocation's reserved units, reduce position reserved, and increase allocation
+    shipped by the quantity without changing available stock. Return 200 with the updated order.
+    Return 409 for a cancelled order or a quantity above the allocation's reserved amount.
+  - >-
+    POST /orders/{id}/cancel takes no body. Return 200 with the updated order: set cancelled true,
+    set every backordered count to zero, and release only its still-reserved units to their positions
+    (then apply FIFO to other orders). Keep allocations, shipped and returned counts. Return 409 if
+    already cancelled or if every line has been fully shipped. Orders with backorders but no
+    allocations can be cancelled. Shipped units may still be returned on cancelled orders.
+  - >-
+    POST /orders/{id}/return accepts {"warehouse": string, "sku": string, "quantity": integer}.
+    The warehouse must be the origin of that allocation's shipment. Return 409 if quantity exceeds
+    that allocation's shipped minus returned. Increase returned and add the units to available at
+    that position, then apply FIFO (the source order is eligible if it still has backordered units
+    and is not cancelled). Return 200 with the final updated source order.
+  - >-
+    Every POST requires an Idempotency-Key header. Scope keys to the resolved endpoint, including
+    the order id where present. A successful retry with the same key and same input returns 200
+    with the original successful JSON response body, even if mutable state has since changed.
+    Compare decoded field values, ignoring order of object fields and order of items in POST /orders.
+    For a valid but different input on that endpoint with the same key, return 409. Failed requests
+    do not claim keys. Concurrent identical requests have one effect; replays produce no audit entries.
+  - >-
+    GET /inventory/{warehouse}/{sku}/audit returns 200 with {"items": [entries]} in oldest-to-newest
+    order for that position. Each entry has {"type": string, "order_id": integer or null,
+    "available_delta": integer, "reserved_delta": integer}. Record one entry per nonzero stock
+    movement: replenished (+q, 0, null order id), reserved (-q, +q), shipped (0, -q), released
+    (+q, -q), returned (+q, 0). Record the affected order id for every movement other than replenished.
+    Log the movement that supplies stock before any FIFO allocation it triggers at that position;
+    log each FIFO recipient separately in allocation order. Reads and rejected requests do not log.
+  - >-
+    Use JSON for successful responses and specified errors; errors contain a nonempty string "error".
+    Return 422 for malformed or invalid input before lookup, including missing fields, duplicate
+    order lines, or missing or invalid keys. Warehouse, SKU and key values are case-sensitive,
+    1 to 64 ASCII letters, digits, hyphens or underscores. Quantities are JSON integers in
+    1..1000000. Return 404 for an unknown position on inventory reads, unknown order, or non-existent
+    (sku, warehouse) allocation on ship/return. If an allocation exists but has never shipped, any
+    positive return exceeds its returnable quantity and is a 409.
+  - >-
+    Apply each successful mutation atomically across orders, allocations, inventory, audit and
+    idempotency records. Concurrent requests must produce outcomes equivalent to some serial
+    execution; they must not double-allocate, oversell, double-return or leave partial effects.
+
+technical_requirements:
+  - Use the provided PostgreSQL database via DATABASE_URL; do not hard-code credentials.
+  - Use database transactions to preserve consistency and persist everything across server restarts.
+  - >-
+    Provide an executable start.sh in the project root. `sh start.sh` must apply pending migrations
+    and serve in the foreground on 0.0.0.0:8000. Install dependencies while you work, not in start.sh.
+  - Document how to start the server in the README.
+
+initial_state:
+  mode: build_from_scratch
+
+prompt_template: |
+  Implement "$task_name" using $framework $framework_version on $language $language_version.
+  Work in $workdir, which may contain a stack-provided starter project.
+
+  $description
+
+  Functional requirements:
+  $functional_requirements
+
+  Technical requirements:
+  $technical_requirements
+
+  Environment:
+  $environment_notes
+
+  The API will be started with `sh start.sh` and checked over HTTP. Work autonomously.
+
+supported_stacks:
+  - fastapi
+  - fastapi-latest
+  - express
+  - express-latest
+  - rails
+  - go-chi
+  - spring-boot
+  - aspnet-core
+  - axum
+  - nestjs
+
+acceptance_tests:
+  suite: acceptance/
+  app_start_command: [sh, start.sh]
+  app_port: 8000
+
+timeouts:
+  setup_seconds: 600
+  agent_seconds: 2700
+  tests_seconds: 600
+
+default_trials: 3
