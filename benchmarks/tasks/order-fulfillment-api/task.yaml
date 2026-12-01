@@ -1,0 +1,123 @@
+id: order-fulfillment-api
+name: Order Fulfillment & Returns API
+version: "1"
+description: >
+  Build a persistent JSON API that reserves inventory, fulfills and cancels orders,
+  accepts returns, and records an inventory audit trail.
+
+functional_requirements:
+  - >-
+    POST /inventory accepts {"sku": string, "quantity": integer} and creates a new SKU.
+    Return 201 with {"sku": string, "available": integer, "reserved": integer};
+    available starts at quantity and reserved at zero. A duplicate SKU returns 409.
+    GET /inventory/{sku} returns 200 with the same shape.
+  - >-
+    POST /orders requires an Idempotency-Key header and accepts
+    {"items": [{"sku": string, "quantity": integer}, ...]} with at least one item
+    and no duplicate SKUs. Reserve each quantity by subtracting it from available
+    and adding it to reserved. Return 201 with the order. If any SKU is unknown
+    return 404; if any SKU has insufficient available stock return 409. The entire
+    reservation is all-or-nothing, including order creation and audit writes.
+    Concurrent orders must not oversell; if stock suffices for only one of two
+    otherwise valid competing orders, exactly one must succeed.
+  - >-
+    Scope Idempotency-Key globally to POST /orders. After a successful creation,
+    a valid request with the same key and the same SKU-to-quantity mapping returns
+    200 with the current representation of that order, even if the items are
+    reordered or the order has since changed. A different mapping with the same
+    key returns 409. Do not reserve again or add audit entries on replay.
+    Concurrent identical requests with a new key create exactly one order (201
+    and 200). Failed requests do not claim a key.
+  - >-
+    GET /orders/{id} returns 200 with the order. The order representation is
+    {"id": integer, "status": string, "items": [{"sku": string, "quantity": integer,
+    "shipped": integer, "returned": integer}, ...]}. id is a positive server-assigned
+    integer. Sort items by SKU ascending (ASCII order). quantity is the original
+    ordered quantity; shipped and returned are cumulative and start at zero.
+    The status starts as "reserved", becomes "partially_shipped" once some but not
+    all ordered units ship, and becomes "shipped" once all ordered units ship.
+    Cancellation sets status to "cancelled"; returns never change status.
+  - >-
+    POST /orders/{id}/ship accepts {"sku": string, "quantity": integer} and returns
+    200 with the updated order. Ship from that line's remaining reservation
+    (original quantity minus shipped); increase shipped and decrease inventory
+    reserved by the same amount without changing available. Return 409 if the
+    order is cancelled or the requested quantity exceeds the line's remainder.
+  - >-
+    POST /orders/{id}/cancel takes no body. Return 200 with the updated order.
+    Release all unshipped quantities back to available and remove them from
+    reserved; leave the order's item quantities, shipped, and returned unchanged.
+    Orders in "reserved" or "partially_shipped" can be cancelled. Return 409 for
+    a fully shipped or already cancelled order. No more shipping is allowed
+    after cancellation, but shipped units can still be returned.
+  - >-
+    POST /orders/{id}/return accepts {"sku": string, "quantity": integer} and returns
+    200 with the updated order. Increase returned and inventory available by the
+    requested amount without changing reserved. Return 409 if the amount exceeds
+    shipped minus returned for that line.
+  - >-
+    GET /inventory/{sku}/audit returns 200 with {"items": [{"type": string,
+    "order_id": integer or null, "available_delta": integer, "reserved_delta": integer}, ...]}
+    for that SKU in oldest-to-newest order. Record one "stocked" entry at creation
+    (order_id null, deltas +quantity and 0); one "reserved", "shipped", or "returned"
+    entry per affected SKU for each corresponding successful mutation; and one
+    "released" entry per SKU whose nonzero remainder is freed by cancellation.
+    The deltas are signed changes to the inventory counters. Order mutations
+    record their order id. Commit audit entries atomically with their stock and
+    order changes. Reads, failures, and idempotent replays do not add entries.
+  - >-
+    Use JSON for all successful responses and specified errors. Errors have an
+    "error" field with a nonempty string; wording is not prescribed. Unknown SKU,
+    order, or SKU not on the specified order returns 404. Invalid request bodies,
+    including malformed JSON, missing or invalid fields, or duplicate order
+    lines, and missing or invalid Idempotency-Key headers return 422. SKU and
+    Idempotency-Key are case-sensitive strings of 1 to 64 ASCII letters, digits,
+    hyphens or underscores. Quantities must be JSON integers from 1 to 1000000.
+    Validate input shape before lookup or mutation.
+
+technical_requirements:
+  - Use the provided PostgreSQL database via DATABASE_URL; do not hard-code credentials.
+  - Use database transactions to keep inventory, orders, idempotency and audit changes consistent under concurrency.
+  - Inventory, orders, idempotency keys and audit entries must survive a server restart.
+  - >-
+    Provide an executable start.sh in the project root. `sh start.sh` must apply
+    pending migrations and serve the API in the foreground on 0.0.0.0:8000.
+    Install dependencies while you work, not in start.sh.
+  - Include a README section explaining how to start the server.
+
+initial_state:
+  mode: build_from_scratch
+
+prompt_template: |
+  You are implementing "$task_name" using $framework $framework_version on
+  $language $language_version. The project lives in the current directory
+  ($workdir), which may contain a stack-provided starter project.
+
+  $description
+
+  Functional requirements:
+  $functional_requirements
+
+  Technical requirements:
+  $technical_requirements
+
+  Environment:
+  $environment_notes
+
+  When you are done, the API will be started with `sh start.sh` and checked by
+  an automated HTTP test suite against exactly the requirements above.
+  Work autonomously until the implementation is complete. Do not ask questions.
+
+supported_stacks: [go-chi, axum]
+
+acceptance_tests:
+  suite: acceptance/
+  app_start_command: [sh, start.sh]
+  app_port: 8000
+
+timeouts:
+  setup_seconds: 600
+  agent_seconds: 1800
+  tests_seconds: 600
+
+default_trials: 3
