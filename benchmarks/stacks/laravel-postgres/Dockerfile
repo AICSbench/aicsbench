@@ -1,6 +1,6 @@
 FROM composer:2.8.3 AS composer
 
-FROM php:8.3.13-cli-bookworm
+FROM php:8.5.12-cli-bookworm
 
 RUN apt-get update -qq \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
