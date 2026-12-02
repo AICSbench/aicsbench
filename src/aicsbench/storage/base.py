@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from contextlib import AbstractContextManager
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from aicsbench.models.enums import AuthMode, ToolingMode, TrialStatus
 from aicsbench.models.results import RunManifest, TrialResult
@@ -61,6 +61,7 @@ class RunCheckpoint(BaseModel):
 
     plan: dict[str, Any]
     stacks: dict[str, dict[str, Any]]
+    template_fingerprints: dict[str, str] = Field(default_factory=dict)
     paused: bool = False
 
 

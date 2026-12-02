@@ -18,7 +18,7 @@ import shlex
 import subprocess
 import uuid
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -41,7 +41,7 @@ from aicsbench.environment.base import (
     ImageInfo,
     Mount,
 )
-from aicsbench.environment.workspace import WorkspaceManager
+from aicsbench.environment.workspace import WorkspaceManager, template_fingerprints
 from aicsbench.errors import (
     AgentExecutionError,
     ConfigurationError,
@@ -231,9 +231,16 @@ class BenchmarkOrchestrator:
             if previous is not None and previous.paused:
                 raise PlanningError(f"run '{plan.run_id}' is paused; use resume instead")
             manifest = self.build_manifest(plan, config, task)
+            try:
+                templates = template_fingerprints(task, {stack.id for stack in stacks.values()})
+            except OSError as exc:
+                raise PlanningError(
+                    f"cannot fingerprint the initial-state template: {exc}"
+                ) from exc
             checkpoint = RunCheckpoint(
                 plan=plan.model_dump(mode="json"),
                 stacks={stack.ref: stack.model_dump(mode="json") for stack in stacks.values()},
+                template_fingerprints=templates,
             )
             self.store.save_manifest(manifest)
             self.store.save_checkpoint(plan.run_id, checkpoint)
@@ -267,6 +274,14 @@ class BenchmarkOrchestrator:
             ):
                 raise PlanningError(
                     "task, acceptance suite, or stacks changed; restore the originals"
+                )
+            try:
+                templates = template_fingerprints(task, {stack.id for stack in stacks.values()})
+            except OSError as exc:
+                raise PlanningError(f"cannot verify the initial-state template: {exc}") from exc
+            if templates != checkpoint.template_fingerprints:
+                raise PlanningError(
+                    "initial-state template changed or was not recorded; cannot resume"
                 )
 
             results = {r.trial_id: r for r in self.store.iter_trials(ResultFilter(run_id=run_id))}
@@ -317,45 +332,30 @@ class BenchmarkOrchestrator:
             if on_trial_complete is not None:
                 on_trial_complete(result)
 
-        with ThreadPoolExecutor(max_workers=config.max_parallel) as pool:
-            active: dict[Future[TrialResult], PlannedTrial] = {}
+        def execute_trial(trial: PlannedTrial) -> TrialResult:
+            retry = f"-retry-{uuid.uuid4().hex}" if trial.trial_id in retry_ids else ""
+            stack = stacks[trial.stack_id]
+            try:
+                return self.run_trial(plan, trial, task, stack, config, retry=retry)
+            except Exception as exc:
+                log.exception("trial %s crashed outside run_trial", trial.trial_id)
+                result = self._skeleton(plan, trial, task, stack, config)
+                result.status = TrialStatus.INFRA_ERROR
+                result.error = f"{type(exc).__name__}: {exc}"
+                return result
 
-            def submit_next() -> bool:
-                trial = next(remaining, None)
-                if trial is None:
-                    return False
-                retry = f"-retry-{uuid.uuid4().hex}" if trial.trial_id in retry_ids else ""
-                active[
-                    pool.submit(
-                        self.run_trial,
-                        plan,
-                        trial,
-                        task,
-                        stacks[trial.stack_id],
-                        config,
-                        retry=retry,
-                    )
-                ] = trial
-                return True
-
-            for _ in range(config.max_parallel):
-                if not submit_next():
-                    break
-            while active:
-                done, _ = wait(active, return_when=FIRST_COMPLETED)
-                for future in sorted(done, key=lambda item: active[item].execution_order):
-                    trial = active.pop(future)
-                    try:
-                        result = future.result()
-                    except Exception as exc:
-                        log.exception("trial %s crashed outside run_trial", trial.trial_id)
-                        result = self._skeleton(plan, trial, task, stacks[trial.stack_id], config)
-                        result.status = TrialStatus.INFRA_ERROR
-                        result.error = f"{type(exc).__name__}: {exc}"
-                    record(result)
-                if not paused and abort_reason is None:
-                    while len(active) < config.max_parallel and submit_next():
-                        pass
+        if config.max_parallel == 1:
+            # Keep trial cleanup on the thread that receives KeyboardInterrupt.
+            while not paused and abort_reason is None and (trial := next(remaining, None)):
+                record(execute_trial(trial))
+        else:
+            self._run_parallel(
+                remaining,
+                config.max_parallel,
+                execute_trial,
+                record,
+                lambda: paused or abort_reason is not None,
+            )
         # A usage limit leaves undispatched trials pending even when an in-flight
         # trial also encountered an infrastructure error while the pool drained.
         if not paused and abort_reason is not None:
@@ -379,6 +379,36 @@ class BenchmarkOrchestrator:
             by_status=dict(counts),
             trial_ids=trial_ids,
         )
+
+    @staticmethod
+    def _run_parallel(
+        remaining: Iterator[PlannedTrial],
+        max_parallel: int,
+        execute_trial: Callable[[PlannedTrial], TrialResult],
+        record: TrialCallback,
+        stopped: Callable[[], bool],
+    ) -> None:
+        with ThreadPoolExecutor(max_workers=max_parallel) as pool:
+            active: dict[Future[TrialResult], PlannedTrial] = {}
+
+            def submit_next() -> bool:
+                trial = next(remaining, None)
+                if trial is None:
+                    return False
+                active[pool.submit(execute_trial, trial)] = trial
+                return True
+
+            for _ in range(max_parallel):
+                if not submit_next():
+                    break
+            while active:
+                done, _ = wait(active, return_when=FIRST_COMPLETED)
+                for future in sorted(done, key=lambda item: active[item].execution_order):
+                    active.pop(future)
+                    record(future.result())
+                if not stopped():
+                    while len(active) < max_parallel and submit_next():
+                        pass
 
     def build_manifest(
         self, plan: ExperimentPlan, config: ExperimentConfig, task: BenchmarkSpec

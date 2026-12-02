@@ -5,6 +5,7 @@ import logging
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -17,7 +18,7 @@ from aicsbench.agents import AgentRegistry
 from aicsbench.config import AgentSelection, ExperimentConfig, SpecCatalog
 from aicsbench.config.settings import PlatformSettings
 from aicsbench.environment import CommandResult
-from aicsbench.errors import ExecutionEnvironmentError
+from aicsbench.errors import ExecutionEnvironmentError, PlanningError
 from aicsbench.models import (
     AuthMode,
     Metric,
@@ -534,6 +535,50 @@ def test_parallel_limit_drains_in_flight_work_without_refilling(
         trial_ids[0]: TrialStatus.RATE_LIMITED,
         trial_ids[1]: TrialStatus.PASSED,
     }
+
+
+def test_serial_interrupt_cleans_up_active_trial(env_settings: PlatformSettings) -> None:
+    class InterruptedEnvironment(FakeEnvironment):
+        def exec(self, handle: Any, command: Any, **kwargs: Any) -> CommandResult:
+            # Don't signal pytest's main loop if the trial is on a worker thread.
+            if command[:2] == ["fake", "--prompt"] and (
+                threading.current_thread() is threading.main_thread()
+            ):
+                signal.raise_signal(signal.SIGINT)
+            return super().exec(handle, command, **kwargs)
+
+    env = InterruptedEnvironment()
+    orchestrator = build(env_settings, env)
+    run_id = "r-interrupt"
+    with pytest.raises(KeyboardInterrupt):
+        orchestrator.run(experiment(trials=2), run_id=run_id)
+    manifest = orchestrator.store.load_manifest(run_id)
+    assert env.destroyed == manifest.trial_ids[:1]
+    assert not list(orchestrator.store.iter_trials(ResultFilter(run_id=run_id)))
+
+
+def test_resume_checks_the_copied_initial_state(env_settings: PlatformSettings) -> None:
+    task_dir = env_settings.tasks_dir / "task-management-api"
+    task_file = task_dir / "task.yaml"
+    spec = SpecCatalog(env_settings).get_task("task-management-api").model_dump(mode="json")
+    spec["initial_state"] = {"mode": "extend_existing", "template": "seed"}
+    task_file.write_text(json.dumps(spec))
+    seed = task_dir / "seed" / "fastapi" / "seed.txt"
+    seed.parent.mkdir(parents=True)
+    seed.write_text("original")
+    cfg = experiment(trials=2)
+    limit = build(env_settings, FakeEnvironment(agent_exit=1, agent_stderr="usage limit"))
+    paused = limit.run(cfg)
+    assert paused.paused
+
+    seed.write_text("modified")
+    env = FakeEnvironment()
+    with pytest.raises(PlanningError, match="initial-state template changed"):
+        build(env_settings, env).resume(paused.run_id)
+    assert not env.calls
+
+    seed.write_text("original")
+    assert build(env_settings, env).resume(paused.run_id).by_status == {"passed": 2}
 
 
 def test_serial_limit_and_resume_across_cli_processes(env_settings: PlatformSettings) -> None:

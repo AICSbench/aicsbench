@@ -164,9 +164,9 @@ incomplete summary, the run ID, and the resume command, then exits with code
 After the quota resets, run `aicsbench resume RUN_ID` from the same checkout
 with the same results and workspace settings. Resume takes no experiment
 overrides: it uses the saved matrix, order and trial IDs, rejects changes to
-the task, acceptance suite or stack definitions, and refuses another writer
-for the same run. No quota polling or automatic retries are performed. If
-another trial hits a terminal limit, the run pauses again.
+the task, initial-state template, acceptance suite or stack definitions, and
+refuses another writer for the same run. No quota polling or automatic retries
+are performed. If another trial hits a terminal limit, the run pauses again.
 
 Completed trials and their logs stay untouched. A rate-limited trial retries
 from a fresh workspace. Only its latest attempt counts toward the run's
