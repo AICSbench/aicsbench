@@ -143,6 +143,14 @@ versions of one stack (`express-latest@5.2.1,express-latest@5.3.0`).
 `laravel13-boost` defaults to Laravel 13.43.0 with Boost 2.10.4 from the
 13.11.0 starter, which needs `laravel/framework` 13.17.0 or later.
 
+The `laravel-rust` stack runs Laravel for Rust 0.1.2 (beta) on Rust 1.100.1
+with PostgreSQL 18.7. It starts from the official `laravel/rust` v0.1.2
+starter app that `laravel new --rust` downloads, without the npm install
+the API tasks do not need. Its image pins `laravel-rust` with a committed
+`Cargo.lock` and prebuilds the dependencies, so setup only compiles the
+starter app. Like `laravel13-boost`, it starts from a scaffold, so compare it
+separately from the empty-folder `axum` stack.
+
 The [20-trial Luna results](docs/luna-latest-20-trials.md) record the run IDs,
 test outcomes, timing, token use, cost estimate, and differences in each
 stack's starting state. Laravel setup retries transient Composer failures
