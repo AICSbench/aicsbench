@@ -21,17 +21,18 @@ class WorkspaceManager:
     def trial_dir(self, run_id: str, trial_id: str) -> Path:
         return self.root / run_id / trial_id
 
-    def create(self, run_id: str, trial_id: str, task: BenchmarkSpec, stack_id: str) -> Path:
+    def create(
+        self, run_id: str, trial_id: str, task: BenchmarkSpec, stack_id: str, *, retry: str = ""
+    ) -> Path:
         """Create the workspace and seed it with the task's initial state for ``stack_id``.
 
         If the template directory has a sub-directory named after the stack,
         only that sub-directory is copied; otherwise the whole template is.
         """
-        base = self.trial_dir(run_id, trial_id)
-        workspace = base / "workspace"
+        workspace = self.trial_dir(run_id, trial_id) / f"workspace{retry}"
         if workspace.exists():
             raise ExecutionEnvironmentError(f"workspace already exists: {workspace}")
-        (base / "logs").mkdir(parents=True, exist_ok=True)
+        self.log_dir(run_id, trial_id).mkdir(parents=True, exist_ok=True)
 
         template = task.initial_state.template
         if template is None:
@@ -50,5 +51,5 @@ class WorkspaceManager:
     def log_dir(self, run_id: str, trial_id: str) -> Path:
         return self.trial_dir(run_id, trial_id) / "logs"
 
-    def remove(self, run_id: str, trial_id: str) -> None:
-        shutil.rmtree(self.trial_dir(run_id, trial_id) / "workspace", ignore_errors=True)
+    def remove(self, run_id: str, trial_id: str, *, retry: str = "") -> None:
+        shutil.rmtree(self.trial_dir(run_id, trial_id) / f"workspace{retry}", ignore_errors=True)

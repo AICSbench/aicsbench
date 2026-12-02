@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Iterator
+from contextlib import AbstractContextManager
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -52,7 +54,31 @@ class ResultFilter(BaseModel):
         )
 
 
+class RunCheckpoint(BaseModel):
+    """Local execution state, separate from the publishable run manifest."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    plan: dict[str, Any]
+    stacks: dict[str, dict[str, Any]]
+    paused: bool = False
+
+
 class ResultStore(ABC):
+    @abstractmethod
+    def lock_run(self, run_id: str) -> AbstractContextManager[None]:
+        """Acquire exclusive write access for a run, or fail without waiting."""
+
+    @abstractmethod
+    def save_checkpoint(self, run_id: str, checkpoint: RunCheckpoint) -> None: ...
+
+    @abstractmethod
+    def load_checkpoint(self, run_id: str) -> RunCheckpoint | None: ...
+
+    @abstractmethod
+    def archive_attempt(self, result: TrialResult) -> None:
+        """Preserve a superseded result outside the canonical trial collection."""
+
     @abstractmethod
     def save_manifest(self, manifest: RunManifest) -> None: ...
 

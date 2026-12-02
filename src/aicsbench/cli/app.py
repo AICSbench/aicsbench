@@ -5,6 +5,7 @@ from __future__ import annotations
 import functools
 import hashlib
 import json
+import shlex
 import shutil
 import tempfile
 from dataclasses import dataclass
@@ -36,7 +37,7 @@ from aicsbench.errors import BenchmarkError, ConfigurationError, StackSelectionE
 from aicsbench.logging_config import configure_logging
 from aicsbench.models.enums import AuthMode, ComparisonDimension, ToolingMode, TrialStatus
 from aicsbench.models.results import TrialResult
-from aicsbench.orchestrator.orchestrator import BenchmarkOrchestrator, _platform_commit
+from aicsbench.orchestrator.orchestrator import BenchmarkOrchestrator, RunSummary, _platform_commit
 from aicsbench.reporting import export_trials, render_report
 from aicsbench.site.export import export_site
 from aicsbench.storage.base import ResultFilter
@@ -587,27 +588,60 @@ def run(
         raise _fail(str(exc)) from None
     console.print(f"Docker {version}. Results: {_ctx(ctx).settings.results_dir / plan.run_id}")
 
-    def progress(result: TrialResult) -> None:
-        secs = result.metrics.performance.agent_execution_seconds.value
-        tests = result.metrics.quality
-        detail = f"agent {secs:.0f}s" if secs is not None else "agent n/a"
-        if tests.tests_total.is_available:
-            detail += f", tests {tests.tests_passed.value}/{tests.tests_total.value}"
-        if result.rate_limited:
-            detail += ", rate limited"
-        console.print(
-            f"[{result.execution_order + 1}/{len(plan.trials)}] {result.trial_id} "
-            f"{result.agent.agent_model} @ {result.environment.stack}: "
-            f"[bold]{result.status.value}[/bold] ({detail})"
-            + (f" - {result.error}" if result.error else "")
-        )
-
     try:
-        summary = runner.run(exp, on_trial_complete=progress, run_id=plan.run_id)
+        summary = runner.run(
+            exp,
+            on_trial_complete=functools.partial(_print_trial, total=len(plan.trials)),
+            run_id=plan.run_id,
+        )
     except BenchmarkError as exc:
         raise _fail(str(exc)) from None
+    _print_run_summary(ctx, summary)
+
+
+@app.command()
+def resume(ctx: typer.Context, run_id: str) -> None:
+    """Resume a usage-limited run by ID after quota resets; no matrix overrides."""
+    try:
+        runner = _ctx(ctx).orchestrator(run_id=run_id)
+        summary = runner.resume(run_id, on_trial_complete=_print_trial)
+    except BenchmarkError as exc:
+        raise _fail(str(exc)) from None
+    _print_run_summary(ctx, summary)
+
+
+def _print_trial(result: TrialResult, total: int | None = None) -> None:
+    secs = result.metrics.performance.agent_execution_seconds.value
+    tests = result.metrics.quality
+    detail = f"agent {secs:.0f}s" if secs is not None else "agent n/a"
+    if tests.tests_total.is_available:
+        detail += f", tests {tests.tests_passed.value}/{tests.tests_total.value}"
+    if result.rate_limited:
+        detail += ", rate limited"
+    order = str(result.execution_order + 1) + (f"/{total}" if total is not None else "")
+    console.print(
+        f"[{order}] {result.trial_id} "
+        f"{result.agent.agent_model} @ {result.environment.stack}: "
+        f"[bold]{result.status.value}[/bold] ({detail})"
+        + (f" - {result.error}" if result.error else "")
+    )
+
+
+def _print_run_summary(ctx: typer.Context, summary: RunSummary) -> None:
     counts = ", ".join(f"{k} {v}" for k, v in sorted(summary.by_status.items()))
-    console.print(f"Run {summary.run_id} finished: {counts}")
+    if not summary.paused:
+        console.print(f"Run {summary.run_id} finished: {counts}")
+        return
+    console.print(f"Run {summary.run_id} paused (incomplete; usage limit): {counts}")
+    command = ["aicsbench"]
+    if ctx.parent is not None:
+        for option in ("results_dir", "tasks_dir", "stacks_dir"):
+            if (value := ctx.parent.params.get(option)) is not None:
+                command.extend(("--" + option.replace("_", "-"), str(value)))
+    command.extend(("resume", summary.run_id))
+    console.print("After quota resets, run:")
+    console.print(shlex.join(command), markup=False, soft_wrap=True)
+    raise typer.Exit(75)
 
 
 @app.command()
@@ -649,6 +683,9 @@ def results(
         rate_limited=rate_limited,
     )
     try:
+        checkpoint = store.load_checkpoint(run_id) if run_id is not None else None
+        if checkpoint is not None and checkpoint.paused:
+            console.print(f"Run {run_id} is paused (incomplete; usage limit).")
         rows = list(store.iter_trials(filters))
     except BenchmarkError as exc:
         raise _fail(str(exc)) from None

@@ -3,7 +3,9 @@
 Layout::
 
     <root>/<run_id>/manifest.json
+    <root>/<run_id>/checkpoint.json
     <root>/<run_id>/trials/<trial_id>.json
+    <root>/<run_id>/attempts/<trial_id>/<attempt_id>.json
 
 Writes are atomic (write to a temp file, then rename) so a crash never leaves a
 half-written result.
@@ -11,16 +13,19 @@ half-written result.
 
 from __future__ import annotations
 
+import fcntl
 import os
 import tempfile
+import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 from pydantic import BaseModel, ValidationError
 
 from aicsbench.errors import ResultStoreError
 from aicsbench.models.results import RunManifest, TrialResult
-from aicsbench.storage.base import ResultFilter, ResultStore
+from aicsbench.storage.base import ResultFilter, ResultStore, RunCheckpoint
 
 MANIFEST = "manifest.json"
 
@@ -45,6 +50,35 @@ class JsonResultStore(ResultStore):
         if not run_id or "/" in run_id or run_id.startswith("."):
             raise ResultStoreError(f"invalid run id: {run_id!r}")
         return self.root / run_id
+
+    @contextmanager
+    def lock_run(self, run_id: str) -> Iterator[None]:
+        run_dir = self._run_dir(run_id)
+        run_dir.mkdir(parents=True, exist_ok=True)
+        # Keep the inode in place so competing processes always lock the same file.
+        # Closing the descriptor (including on process exit) releases the lock.
+        with (run_dir / ".run.lock").open("ab") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ResultStoreError(f"run '{run_id}' is already being executed") from None
+            yield
+
+    def save_checkpoint(self, run_id: str, checkpoint: RunCheckpoint) -> None:
+        _atomic_write(self._run_dir(run_id) / "checkpoint.json", checkpoint)
+
+    def load_checkpoint(self, run_id: str) -> RunCheckpoint | None:
+        path = self._run_dir(run_id) / "checkpoint.json"
+        try:
+            return RunCheckpoint.model_validate_json(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return None
+        except ValidationError as exc:
+            raise ResultStoreError(f"corrupt checkpoint {path}: {exc}") from exc
+
+    def archive_attempt(self, result: TrialResult) -> None:
+        run_dir = self._run_dir(result.run_id)
+        _atomic_write(run_dir / "attempts" / result.trial_id / f"{uuid.uuid4().hex}.json", result)
 
     def save_manifest(self, manifest: RunManifest) -> None:
         _atomic_write(self._run_dir(manifest.run_id) / MANIFEST, manifest)

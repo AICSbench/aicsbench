@@ -165,6 +165,11 @@ def build_bundle(
 def _load_run(settings: PlatformSettings, run_id: str) -> tuple[RunManifest, list[TrialResult]]:
     store = JsonResultStore(settings.results_dir)
     manifest = store.load_manifest(run_id)
+    checkpoint = store.load_checkpoint(run_id)
+    if checkpoint is not None and checkpoint.paused:
+        raise SubmissionError(
+            f"run '{run_id}' is paused on a usage limit; resume it before submitting"
+        )
     trials = {t.trial_id: t for t in store.iter_trials(ResultFilter(run_id=run_id))}
     unfinished = [
         trial_id
