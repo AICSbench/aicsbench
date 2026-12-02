@@ -17,12 +17,13 @@ import platform
 import shlex
 import subprocess
 import uuid
-from collections.abc import Callable
+from collections import Counter
+from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
 
 from packaging.version import InvalidVersion, Version
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from aicsbench import __version__
 from aicsbench.agents.base import AgentAdapter, AgentAvailability, AgentRunResult, AgentTask
@@ -40,7 +41,7 @@ from aicsbench.environment.base import (
     ImageInfo,
     Mount,
 )
-from aicsbench.environment.workspace import WorkspaceManager
+from aicsbench.environment.workspace import WorkspaceManager, template_fingerprints
 from aicsbench.errors import (
     AgentExecutionError,
     ConfigurationError,
@@ -66,7 +67,7 @@ from aicsbench.orchestrator.plan import ExperimentPlan, PlannedTrial, build_plan
 from aicsbench.orchestrator.policy import apply_auth_policy
 from aicsbench.orchestrator.timing import Stopwatch, utcnow
 from aicsbench.progress import AgentHeartbeat, format_duration
-from aicsbench.storage.base import ResultStore
+from aicsbench.storage.base import ResultFilter, ResultStore, RunCheckpoint
 from aicsbench.submission.suite import suite_sha256
 
 log = logging.getLogger(__name__)
@@ -106,6 +107,7 @@ class RunSummary(BaseModel):
 
     run_id: str
     total: int
+    paused: bool = False
     by_status: dict[str, int] = Field(default_factory=dict)
     trial_ids: list[str] = Field(default_factory=list)
 
@@ -219,96 +221,194 @@ class BenchmarkOrchestrator:
         on_trial_complete: TrialCallback | None = None,
         run_id: str | None = None,
     ) -> RunSummary:
-        """Plan, persist the manifest, execute every trial in order, and summarize.
-
-        Every planned trial produces a stored ``TrialResult``; failures are
-        recorded with their status, never skipped silently.
-        """
+        """Persist the plan and execute it until complete or paused by a usage limit."""
         plan = self.plan(config, run_id)
+        self._require_preflight(plan)
+        task = self.catalog.get_task(plan.task_id)
+        stacks = {s: self.catalog.get_stack(s) for s in config.stacks}
+        with self.store.lock_run(plan.run_id):
+            previous = self.store.load_checkpoint(plan.run_id)
+            if previous is not None and previous.paused:
+                raise PlanningError(f"run '{plan.run_id}' is paused; use resume instead")
+            manifest = self.build_manifest(plan, config, task)
+            try:
+                templates = template_fingerprints(task, {stack.id for stack in stacks.values()})
+            except OSError as exc:
+                raise PlanningError(
+                    f"cannot fingerprint the initial-state template: {exc}"
+                ) from exc
+            checkpoint = RunCheckpoint(
+                plan=plan.model_dump(mode="json"),
+                stacks={stack.ref: stack.model_dump(mode="json") for stack in stacks.values()},
+                template_fingerprints=templates,
+            )
+            self.store.save_manifest(manifest)
+            self.store.save_checkpoint(plan.run_id, checkpoint)
+            return self._execute(plan, task, stacks, config, checkpoint, {}, on_trial_complete)
+
+    def resume(self, run_id: str, on_trial_complete: TrialCallback | None = None) -> RunSummary:
+        """Retry limited and pending trials without changing the original matrix."""
+        with self.store.lock_run(run_id):
+            manifest = self.store.load_manifest(run_id)
+            checkpoint = self.store.load_checkpoint(run_id)
+            if checkpoint is None or not checkpoint.paused:
+                raise PlanningError(f"run '{run_id}' is not paused on a usage limit")
+            try:
+                config = ExperimentConfig.model_validate(manifest.experiment)
+                plan = ExperimentPlan.model_validate(checkpoint.plan)
+            except ValidationError as exc:
+                raise PlanningError(f"cannot read the saved plan for run '{run_id}'") from exc
+            task = self.catalog.get_task(plan.task_id)
+            stacks = {s: self.catalog.get_stack(s) for s in config.stacks}
+            try:
+                task_matches = (
+                    task.model_dump(mode="json") == manifest.task_snapshot
+                    and suite_sha256(task) == manifest.acceptance_suite_sha256
+                )
+            except OSError as exc:
+                raise PlanningError(f"cannot verify the original acceptance suite: {exc}") from exc
+            if (
+                not task_matches
+                or {stack.ref: stack.model_dump(mode="json") for stack in stacks.values()}
+                != checkpoint.stacks
+            ):
+                raise PlanningError(
+                    "task, acceptance suite, or stacks changed; restore the originals"
+                )
+            try:
+                templates = template_fingerprints(task, {stack.id for stack in stacks.values()})
+            except OSError as exc:
+                raise PlanningError(f"cannot verify the initial-state template: {exc}") from exc
+            if templates != checkpoint.template_fingerprints:
+                raise PlanningError(
+                    "initial-state template changed or was not recorded; cannot resume"
+                )
+
+            results = {r.trial_id: r for r in self.store.iter_trials(ResultFilter(run_id=run_id))}
+            return self._execute(plan, task, stacks, config, checkpoint, results, on_trial_complete)
+
+    def _require_preflight(self, plan: ExperimentPlan) -> None:
         errors = [i for i in self.preflight(plan) if i.severity == "error"]
         if errors:
             details = "; ".join(f"{i.subject}: {i.message}" for i in errors)
             raise PlanningError(f"pre-flight checks failed: {details}")
-        task = self.catalog.get_task(plan.task_id)
-        stacks = {s: self.catalog.get_stack(s) for s in config.stacks}
-        manifest = self.build_manifest(plan, config, task)
-        self.store.save_manifest(manifest)
 
-        summary = RunSummary(run_id=plan.run_id, total=len(plan.trials))
-
-        def record(result: TrialResult) -> None:
-            self.store.save_trial(result)
-            summary.by_status[result.status.value] = (
-                summary.by_status.get(result.status.value, 0) + 1
-            )
-            if on_trial_complete is not None:
-                on_trial_complete(result)
-
-        if config.max_parallel == 1:
-            abort_reason: str | None = None
-            for trial in plan.trials:
-                if abort_reason is not None:
-                    result = self._skeleton(plan, trial, task, stacks[trial.stack_id], config)
-                    result.status = TrialStatus.CANCELLED
-                    result.error = abort_reason
-                else:
-                    result = self.run_trial(plan, trial, task, stacks[trial.stack_id], config)
-                    if result.status is TrialStatus.INFRA_ERROR and config.stop_on_infra_error:
-                        abort_reason = f"run aborted after infra error in {trial.trial_id}"
-                record(result)
-        else:
-            self._run_parallel(plan, task, stacks, config, record)
-        summary.trial_ids = [trial.trial_id for trial in plan.trials]
-        return summary
-
-    def _run_parallel(
+    def _execute(
         self,
         plan: ExperimentPlan,
         task: BenchmarkSpec,
         stacks: dict[str, StackSpec],
         config: ExperimentConfig,
-        record: TrialCallback,
-    ) -> None:
-        remaining = iter(plan.trials)
+        checkpoint: RunCheckpoint,
+        results: dict[str, TrialResult],
+        on_trial_complete: TrialCallback | None,
+    ) -> RunSummary:
+        retry_ids = {
+            key for key, result in results.items() if result.status is TrialStatus.RATE_LIMITED
+        }
+        outstanding = [
+            t for t in plan.trials if t.trial_id not in results or t.trial_id in retry_ids
+        ]
+        if checkpoint.paused and outstanding:
+            self._require_preflight(plan.model_copy(update={"trials": outstanding}))
+            self.environment.check()
+        remaining = iter(outstanding)
+        paused = False
         abort_reason: str | None = None
-        with ThreadPoolExecutor(max_workers=config.max_parallel) as pool:
+
+        def record(result: TrialResult) -> None:
+            nonlocal paused, abort_reason
+            if result.trial_id in retry_ids:
+                self.store.archive_attempt(results[result.trial_id])
+            self.store.save_trial(result)
+            results[result.trial_id] = result
+            if result.status is TrialStatus.RATE_LIMITED:
+                paused = True
+                if not checkpoint.paused:
+                    checkpoint.paused = True
+                    self.store.save_checkpoint(plan.run_id, checkpoint)
+            elif result.status is TrialStatus.INFRA_ERROR and config.stop_on_infra_error:
+                abort_reason = f"run aborted after infra error in {result.trial_id}"
+            if on_trial_complete is not None:
+                on_trial_complete(result)
+
+        def execute_trial(trial: PlannedTrial) -> TrialResult:
+            retry = f"-retry-{uuid.uuid4().hex}" if trial.trial_id in retry_ids else ""
+            stack = stacks[trial.stack_id]
+            try:
+                return self.run_trial(plan, trial, task, stack, config, retry=retry)
+            except Exception as exc:
+                log.exception("trial %s crashed outside run_trial", trial.trial_id)
+                result = self._skeleton(plan, trial, task, stack, config)
+                result.status = TrialStatus.INFRA_ERROR
+                result.error = f"{type(exc).__name__}: {exc}"
+                return result
+
+        if config.max_parallel == 1:
+            # Keep trial cleanup on the thread that receives KeyboardInterrupt.
+            while not paused and abort_reason is None and (trial := next(remaining, None)):
+                record(execute_trial(trial))
+        else:
+            self._run_parallel(
+                remaining,
+                config.max_parallel,
+                execute_trial,
+                record,
+                lambda: paused or abort_reason is not None,
+            )
+        # A usage limit leaves undispatched trials pending even when an in-flight
+        # trial also encountered an infrastructure error while the pool drained.
+        if not paused and abort_reason is not None:
+            for trial in remaining:
+                result = self._skeleton(plan, trial, task, stacks[trial.stack_id], config)
+                result.status = TrialStatus.CANCELLED
+                result.error = abort_reason
+                record(result)
+        if checkpoint.paused and not paused:
+            checkpoint.paused = False
+            self.store.save_checkpoint(plan.run_id, checkpoint)
+        trial_ids = [trial.trial_id for trial in plan.trials]
+        counts = Counter(
+            results[key].status.value if key in results else TrialStatus.PENDING.value
+            for key in trial_ids
+        )
+        return RunSummary(
+            run_id=plan.run_id,
+            total=len(trial_ids),
+            paused=paused,
+            by_status=dict(counts),
+            trial_ids=trial_ids,
+        )
+
+    @staticmethod
+    def _run_parallel(
+        remaining: Iterator[PlannedTrial],
+        max_parallel: int,
+        execute_trial: Callable[[PlannedTrial], TrialResult],
+        record: TrialCallback,
+        stopped: Callable[[], bool],
+    ) -> None:
+        with ThreadPoolExecutor(max_workers=max_parallel) as pool:
             active: dict[Future[TrialResult], PlannedTrial] = {}
 
             def submit_next() -> bool:
                 trial = next(remaining, None)
                 if trial is None:
                     return False
-                active[
-                    pool.submit(self.run_trial, plan, trial, task, stacks[trial.stack_id], config)
-                ] = trial
+                active[pool.submit(execute_trial, trial)] = trial
                 return True
 
-            for _ in range(config.max_parallel):
+            for _ in range(max_parallel):
                 if not submit_next():
                     break
             while active:
                 done, _ = wait(active, return_when=FIRST_COMPLETED)
                 for future in sorted(done, key=lambda item: active[item].execution_order):
-                    trial = active.pop(future)
-                    try:
-                        result = future.result()
-                    except Exception as exc:
-                        log.exception("trial %s crashed outside run_trial", trial.trial_id)
-                        result = self._skeleton(plan, trial, task, stacks[trial.stack_id], config)
-                        result.status = TrialStatus.INFRA_ERROR
-                        result.error = f"{type(exc).__name__}: {exc}"
-                    record(result)
-                    if result.status is TrialStatus.INFRA_ERROR and config.stop_on_infra_error:
-                        abort_reason = f"run aborted after infra error in {trial.trial_id}"
-                if abort_reason is None:
-                    while len(active) < config.max_parallel and submit_next():
+                    active.pop(future)
+                    record(future.result())
+                if not stopped():
+                    while len(active) < max_parallel and submit_next():
                         pass
-        if abort_reason is not None:
-            for trial in remaining:
-                result = self._skeleton(plan, trial, task, stacks[trial.stack_id], config)
-                result.status = TrialStatus.CANCELLED
-                result.error = abort_reason
-                record(result)
 
     def build_manifest(
         self, plan: ExperimentPlan, config: ExperimentConfig, task: BenchmarkSpec
@@ -386,6 +486,8 @@ class BenchmarkOrchestrator:
         task: BenchmarkSpec,
         stack: StackSpec,
         config: ExperimentConfig,
+        *,
+        retry: str = "",
     ) -> TrialResult:
         """One trial, in order:
 
@@ -401,11 +503,15 @@ class BenchmarkOrchestrator:
         wall = Stopwatch()
         wall.start()
         log_dir = self.workspaces.log_dir(plan.run_id, trial.trial_id)
+        if retry:
+            log_dir /= retry.removeprefix("-")
         handle: EnvironmentHandle | None = None
         try:
             adapter = self.registry.create(trial.agent.agent, trial.agent.options)
             auth = self.resolve_auth(trial.agent, plan.auth_mode)
-            workspace = self.workspaces.create(plan.run_id, trial.trial_id, task, stack.id)
+            workspace = self.workspaces.create(
+                plan.run_id, trial.trial_id, task, stack.id, retry=retry
+            )
             log_dir.mkdir(parents=True, exist_ok=True)
 
             _phase(trial.trial_id, "preparing images")
@@ -416,7 +522,8 @@ class BenchmarkOrchestrator:
             result.environment.agent_image_ref = image.reference
 
             _phase(trial.trial_id, "starting containers")
-            handle = self.environment.create(stack, image, workspace, trial.trial_id, auth)
+            # Retained containers from a previous attempt must not collide with a retry.
+            handle = self.environment.create(stack, image, workspace, trial.trial_id + retry, auth)
             self.environment.start(handle, plan.timeouts.setup_seconds)
             runner = self.environment.runner(handle)
             if stack.setup_commands:
@@ -527,7 +634,7 @@ class BenchmarkOrchestrator:
             if handle is not None:
                 self._cleanup(handle, log_dir, result)
             if not self.settings.keep_workspaces and result.status is not TrialStatus.INFRA_ERROR:
-                self.workspaces.remove(plan.run_id, trial.trial_id)
+                self.workspaces.remove(plan.run_id, trial.trial_id, retry=retry)
         # Also after an infrastructure error: probes that already ran still show
         # whether the agent changed the framework version.
         self._check_selected_version(trial, stack, result)

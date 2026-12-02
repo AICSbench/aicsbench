@@ -60,13 +60,21 @@ class FakeAdapter(AgentAdapter):
 
     def run(self, task: AgentTask, runner: CommandRunner) -> AgentRunResult:
         start = datetime.now(timezone.utc)
+        stdout = task.log_dir / "agent.stdout.log"
+        stderr = task.log_dir / "agent.stderr.log"
         res = runner.run(
-            self.build_command(task), timeout_seconds=task.timeout_seconds, workdir=task.workdir
+            self.build_command(task),
+            timeout_seconds=task.timeout_seconds,
+            workdir=task.workdir,
+            stdout_path=stdout,
+            stderr_path=stderr,
         )
         return AgentRunResult(
             exit_code=res.exit_code,
             started_at=start,
             finished_at=datetime.now(timezone.utc),
+            stdout_path=stdout,
+            stderr_path=stderr,
             rate_limit_events=self.detect_rate_limits(res.stdout, res.stderr, {}),
         )
 

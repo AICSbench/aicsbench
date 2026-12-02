@@ -1,7 +1,13 @@
 """Orchestrator trial execution against an in-memory environment."""
 
+import json
 import logging
+import os
+import shlex
 import shutil
+import signal
+import subprocess
+import sys
 import threading
 from pathlib import Path
 from typing import Any
@@ -12,7 +18,7 @@ from aicsbench.agents import AgentRegistry
 from aicsbench.config import AgentSelection, ExperimentConfig, SpecCatalog
 from aicsbench.config.settings import PlatformSettings
 from aicsbench.environment import CommandResult
-from aicsbench.errors import ExecutionEnvironmentError
+from aicsbench.errors import ExecutionEnvironmentError, PlanningError
 from aicsbench.models import (
     AuthMode,
     Metric,
@@ -495,6 +501,201 @@ def test_parallel_trials_overlap_and_save_results(env_settings: PlatformSettings
     assert all(r.max_parallel == 2 for r in o.store.iter_trials())
 
 
+def test_parallel_limit_drains_in_flight_work_without_refilling(
+    env_settings: PlatformSettings,
+) -> None:
+    started = threading.Barrier(2, timeout=5)
+    observed_limit = threading.Event()
+    experiment_config = experiment(trials=4, max_parallel=2, stop_on_infra_error=True)
+
+    class ParallelEnvironment(FakeEnvironment):
+        def exec(self, handle: Any, command: Any, **kwargs: Any) -> CommandResult:
+            result = super().exec(handle, command, **kwargs)
+            if command[:2] == ["fake", "--prompt"] and handle.trial_id in trial_ids[:2]:
+                started.wait()
+                if handle.trial_id == trial_ids[0]:
+                    return result.model_copy(update={"exit_code": 1, "stderr": "usage limit"})
+                assert observed_limit.wait(timeout=5)
+            return result
+
+    env = ParallelEnvironment()
+    orchestrator = build(env_settings, env)
+    plan = orchestrator.plan(experiment_config, run_id="r-parallel-limit")
+    trial_ids = [t.trial_id for t in plan.trials]
+
+    def on_trial_complete(result: Any) -> None:
+        if result.status is TrialStatus.RATE_LIMITED:
+            observed_limit.set()
+
+    summary = orchestrator.run(experiment_config, on_trial_complete, run_id=plan.run_id)
+    assert summary.paused and summary.total == 4 and summary.trial_ids == trial_ids
+    assert summary.by_status == {"rate_limited": 1, "passed": 1, "pending": 2}
+    assert set(env.destroyed) == set(trial_ids[:2])
+    assert {r.trial_id: r.status for r in orchestrator.store.iter_trials()} == {
+        trial_ids[0]: TrialStatus.RATE_LIMITED,
+        trial_ids[1]: TrialStatus.PASSED,
+    }
+
+
+def test_serial_interrupt_cleans_up_active_trial(env_settings: PlatformSettings) -> None:
+    class InterruptedEnvironment(FakeEnvironment):
+        def exec(self, handle: Any, command: Any, **kwargs: Any) -> CommandResult:
+            # Don't signal pytest's main loop if the trial is on a worker thread.
+            if command[:2] == ["fake", "--prompt"] and (
+                threading.current_thread() is threading.main_thread()
+            ):
+                signal.raise_signal(signal.SIGINT)
+            return super().exec(handle, command, **kwargs)
+
+    env = InterruptedEnvironment()
+    orchestrator = build(env_settings, env)
+    run_id = "r-interrupt"
+    with pytest.raises(KeyboardInterrupt):
+        orchestrator.run(experiment(trials=2), run_id=run_id)
+    manifest = orchestrator.store.load_manifest(run_id)
+    assert env.destroyed == manifest.trial_ids[:1]
+    assert not list(orchestrator.store.iter_trials(ResultFilter(run_id=run_id)))
+
+
+def test_resume_checks_the_copied_initial_state(env_settings: PlatformSettings) -> None:
+    task_dir = env_settings.tasks_dir / "task-management-api"
+    task_file = task_dir / "task.yaml"
+    spec = SpecCatalog(env_settings).get_task("task-management-api").model_dump(mode="json")
+    spec["initial_state"] = {"mode": "extend_existing", "template": "seed"}
+    task_file.write_text(json.dumps(spec))
+    seed = task_dir / "seed" / "fastapi" / "seed.txt"
+    seed.parent.mkdir(parents=True)
+    seed.write_text("original")
+    cfg = experiment(trials=2)
+    limit = build(env_settings, FakeEnvironment(agent_exit=1, agent_stderr="usage limit"))
+    paused = limit.run(cfg)
+    assert paused.paused
+
+    seed.write_text("modified")
+    env = FakeEnvironment()
+    with pytest.raises(PlanningError, match="initial-state template changed"):
+        build(env_settings, env).resume(paused.run_id)
+    assert not env.calls
+
+    seed.write_text("original")
+    assert build(env_settings, env).resume(paused.run_id).by_status == {"passed": 2}
+
+
+def test_serial_limit_and_resume_across_cli_processes(env_settings: PlatformSettings) -> None:
+    # Only the execution backend/agent are faked. Each invocation loads a new CLI,
+    # catalog and result store and communicates solely through files.
+    script = """
+import os
+from aicsbench.cli.app import AppContext, app
+from tests.test_execution import FakeEnvironment, build
+
+class LimitEnvironment(FakeEnvironment):
+    attempts = 0
+
+    def exec(self, handle, command, **kwargs):
+        if command[:2] == ['fake', '--prompt']:
+            self.attempts += 1
+            limit = self.attempts == int(os.environ['LIMIT_ON'])
+            self.agent_stderr, self.agent_exit = ('usage limit', 1) if limit else ('ok', 0)
+        return super().exec(handle, command, **kwargs)
+
+AppContext.orchestrator = lambda self, run_id=None: build(self.settings, LimitEnvironment())
+app()
+"""
+
+    def cli(*args: str, limit_on: int = 0) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, "-c", script, *args],
+            cwd=REPO_ROOT,
+            env={
+                **os.environ,
+                "BENCHMARK_WORKSPACES_DIR": str(env_settings.workspaces_dir),
+                "BENCHMARK_KEEP_WORKSPACES": "true",
+                "LIMIT_ON": str(limit_on),
+            },
+            text=True,
+            capture_output=True,
+            timeout=20,
+            check=False,
+        )
+
+    dirs = (
+        "--results-dir", str(env_settings.results_dir),
+        "--tasks-dir", str(env_settings.tasks_dir),
+        "--stacks-dir", str(env_settings.stacks_dir),
+    )  # fmt: skip
+    initial = cli(
+        *dirs, "run", "--task", "task-management-api", "--agents", "costly:fake-model",
+        "--stacks", "fastapi", "--trials", "4", limit_on=2,
+    )  # fmt: skip
+    assert initial.returncode == 75, initial.stdout + initial.stderr
+    counts = "passed 1, pending 2, rate_limited 1"
+    assert f"paused (incomplete; usage limit): {counts}" in " ".join(initial.stdout.split())
+
+    store = JsonResultStore(env_settings.results_dir)
+    [manifest] = store.list_runs()
+    run_id = manifest.run_id
+    first_id, limited_id, *pending_ids = manifest.trial_ids
+    resume_args = (*dirs, "resume", run_id)
+    assert shlex.join(["aicsbench", *resume_args]) in initial.stdout
+    assert "is paused (incomplete" in cli(*dirs, "results", "--run", run_id).stdout
+    assert cli(*resume_args, "--trials", "5").returncode == 2
+
+    run_dir = env_settings.results_dir / run_id
+    canonical = run_dir / "trials"
+    completed_file = canonical / f"{first_id}.json"
+    limited_file = canonical / f"{limited_id}.json"
+    completed_bytes = completed_file.read_bytes()
+    first_limit = limited_file.read_bytes()
+    initial_logs = {
+        Path(json.loads(payload)["log_files"]["agent-stderr"])
+        for payload in (completed_bytes, first_limit)
+    }
+    log_bytes = {path: path.read_bytes() for path in initial_logs}
+    assert set(log_bytes.values()) == {b"ok", b"usage limit"}
+    assert {p.stem for p in canonical.glob("*.json")} == {first_id, limited_id}
+
+    with store.lock_run(run_id):
+        concurrent = cli(*resume_args)
+    assert concurrent.returncode == 1 and "already being executed" in concurrent.stderr
+
+    suite = env_settings.tasks_dir / "task-management-api" / "acceptance" / "Dockerfile"
+    original_suite = suite.read_bytes()
+    suite.write_bytes(original_suite + b"# changed\n")
+    drifted = cli(*resume_args)
+    suite.write_bytes(original_suite)
+    assert drifted.returncode == 1 and "restore the originals" in drifted.stderr
+    assert (
+        completed_file.read_bytes() == completed_bytes and limited_file.read_bytes() == first_limit
+    )
+
+    still_limited = cli(*resume_args, limit_on=1)
+    assert still_limited.returncode == 75, still_limited.stdout + still_limited.stderr
+    assert f"Run {run_id} paused" in still_limited.stdout
+    assert counts in " ".join(still_limited.stdout.split())
+    second_limit = limited_file.read_bytes()
+    second_log = Path(json.loads(second_limit)["log_files"]["agent-stderr"])
+    assert second_log not in initial_logs and second_log.read_text() == "usage limit"
+
+    finished = cli(*resume_args)
+    assert finished.returncode == 0, finished.stdout + finished.stderr
+    assert f"Run {run_id} finished: passed 4" in finished.stdout
+    assert [line.split()[1] for line in finished.stdout.splitlines() if line.startswith("[")] == [
+        limited_id, *pending_ids,
+    ]  # fmt: skip
+    assert store.list_runs() == [manifest]
+    assert completed_file.read_bytes() == completed_bytes
+    assert {path: path.read_bytes() for path in initial_logs} == log_bytes
+    assert second_log.read_text() == "usage limit"
+    attempts = run_dir / "attempts" / limited_id
+    assert {p.read_bytes() for p in attempts.glob("*.json")} == {first_limit, second_limit}
+    final_results = sorted(store.iter_trials(), key=lambda r: r.execution_order)
+    assert [r.trial_id for r in final_results] == manifest.trial_ids
+    assert all(r.status is TrialStatus.PASSED and not r.rate_limited for r in final_results)
+    assert [r.metrics.usage.tokens.total_tokens.value for r in final_results] == [15] * 4
+    assert cli(*resume_args).returncode == 1
+
+
 def test_parallel_infra_abort_saves_pending_as_cancelled(env_settings: PlatformSettings) -> None:
     o = build(env_settings, FakeEnvironment(fail_on="start"))
     summary = o.run(experiment(trials=4, max_parallel=2, stop_on_infra_error=True))
@@ -524,15 +725,16 @@ def test_missing_junit_makes_tests_unavailable(env_settings: PlatformSettings) -
 
 def test_rate_limit_and_agent_error(env_settings: PlatformSettings) -> None:
     o = build(env_settings, FakeEnvironment(agent_stderr="usage limit reached", agent_exit=1))
-    o.run(experiment())
+    summary = o.run(experiment())
+    assert summary.paused and summary.by_status == {"rate_limited": 1}
     [r] = list(o.store.iter_trials())
     assert r.status is TrialStatus.RATE_LIMITED and r.rate_limited
 
     o = build(env_settings, FakeEnvironment(agent_exit=2))
-    o.run(experiment(), run_id="r-agent-error")
-    [r] = list(o.store.iter_trials(ResultFilter(run_id="r-agent-error")))
-    assert r.status is TrialStatus.AGENT_ERROR
-    assert r.error == "agent exited with code 2"
+    summary = o.run(experiment(trials=2, stop_on_infra_error=True), run_id="r-agent-error")
+    assert not summary.paused and summary.by_status == {"agent_error": 2}
+    errors = list(o.store.iter_trials(ResultFilter(run_id="r-agent-error")))
+    assert [r.error for r in errors] == ["agent exited with code 2"] * 2
 
 
 def test_in_band_agent_error_with_zero_exit_is_not_passed(

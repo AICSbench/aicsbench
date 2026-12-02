@@ -53,6 +53,7 @@ aicsbench run --agents codex,claude:<model> --task task-management-api \
 aicsbench run --agents codex:<model> --task task-management-api \
               --stacks express-latest@5.2.1,express-latest@5.3.0 --dry-run
 aicsbench run --config examples/experiment.yaml --dry-run
+aicsbench resume RUN_ID             # after a provider usage limit resets
 aicsbench results [--harness-version 0.167.2 --stack Y --mode standard --not-rate-limited ...]
 aicsbench compare --run RUN_ID --by stack [--agent codex --model gpt-6-luna]
 aicsbench compare --run RUN_ID --by stack,model
@@ -159,6 +160,28 @@ before the agent starts.
 Platform settings come from `BENCHMARK_*` environment variables (nested with
 `__`, e.g. `BENCHMARK_DOCKER__DEFAULT_MEMORY_LIMIT=8g`) or global CLI options
 such as `--results-dir`.
+
+### Resuming after a usage limit
+
+When a trial ends as `rate_limited`, the runner stops starting new trials as
+soon as it sees that result. In-flight trials finish and save their results;
+trials that never started remain pending, not failed. The CLI prints an
+incomplete summary, the run ID, and the resume command, then exits with code
+75. A nonterminal rate-limit event does not pause a run.
+
+After the quota resets, run `aicsbench resume RUN_ID` from the same checkout
+with the same results and workspace settings. Resume takes no experiment
+overrides: it uses the saved matrix, order and trial IDs, rejects changes to
+the task, initial-state template, acceptance suite or stack definitions, and
+refuses another writer for the same run. No quota polling or automatic retries
+are performed. If another trial hits a terminal limit, the run pauses again.
+
+Completed trials and their logs stay untouched. A rate-limited trial retries
+from a fresh workspace. Only its latest attempt counts toward the run's
+status, time, token, cost and quality summaries; measurements are not added
+across quota retries. Each superseded result stays under `attempts/` in the
+run's results directory and points to its original logs. Repair attempts
+within one trial execution are measured as before.
 
 ## Submitting results
 
