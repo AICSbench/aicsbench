@@ -472,6 +472,9 @@ def run(
         typer.Option("--agents", help="Comma-separated 'agent' or 'agent:model' entries."),
     ] = None,
     task: Annotated[Optional[str], typer.Option("--task", help="Benchmark task id.")] = None,
+    title: Annotated[
+        Optional[str], typer.Option("--title", help="Public run title (up to 100 characters).")
+    ] = None,
     stacks_opt: Annotated[
         Optional[str],
         typer.Option(
@@ -507,6 +510,8 @@ def run(
                 updates["agents"] = [AgentSelection.parse(a) for a in _split(agents_opt)]
             if task:
                 updates["task"] = task
+            if title is not None:
+                updates["title"] = title
             if stacks_opt:
                 updates["stacks"] = _split(stacks_opt)
             if trials:
@@ -529,6 +534,7 @@ def run(
                 raise _fail("provide --config, or all of --agents, --task and --stacks", 2)
             exp = ExperimentConfig(
                 task=task,
+                title=title,
                 agents=[AgentSelection.parse(a) for a in _split(agents_opt)],
                 stacks=_split(stacks_opt),
                 trials=trials,
@@ -558,6 +564,8 @@ def run(
         f"tooling mode {exp.tooling.mode.value}, auth {plan.auth_mode.value}, "
         f"repairs {exp.max_repairs}, parallel {exp.max_parallel}, seed {plan.seed}"
     )
+    if exp.title is not None:
+        console.print(f"Title: {exp.title}", markup=False)
     table = Table("#", "trial id", "agent", "model", "stack", "repetition")
     for t in plan.trials:
         table.add_row(

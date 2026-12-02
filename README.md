@@ -126,8 +126,14 @@ this stack starts from a scaffold; compare it separately from the empty-folder
 ```bash
 aicsbench run --agents codex:gpt-6-luna --task task-management-api \
               --stacks fastapi-latest,laravel13-boost,express-latest \
-              --trials 20 --auth subscription
+              --trials 20 --auth subscription \
+              --title "GPT-6 Luna: Task Management API Benchmark"
 ```
+
+`--title` is optional (one line, up to 100 characters). You can also put
+`title` in the experiment YAML; the CLI flag takes precedence. The title
+is saved when the run starts, survives `resume`, and is public if you submit
+the run. Leave it unset to let the results site generate a title.
 
 Stacks marked `@version` in `aicsbench stacks` (`express-latest`,
 `fastapi-latest` and `laravel13-boost`) take the framework version per run:

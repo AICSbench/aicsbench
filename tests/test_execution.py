@@ -626,7 +626,8 @@ app()
     )  # fmt: skip
     initial = cli(
         *dirs, "run", "--task", "task-management-api", "--agents", "costly:fake-model",
-        "--stacks", "fastapi", "--trials", "4", limit_on=2,
+        "--stacks", "fastapi", "--trials", "4", "--title", "  FastAPI [subscription] Benchmark  ",
+        limit_on=2,
     )  # fmt: skip
     assert initial.returncode == 75, initial.stdout + initial.stderr
     counts = "passed 1, pending 2, rate_limited 1"
@@ -634,6 +635,7 @@ app()
 
     store = JsonResultStore(env_settings.results_dir)
     [manifest] = store.list_runs()
+    assert manifest.experiment["title"] == "FastAPI [subscription] Benchmark"
     run_id = manifest.run_id
     first_id, limited_id, *pending_ids = manifest.trial_ids
     resume_args = (*dirs, "resume", run_id)

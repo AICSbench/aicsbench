@@ -12,7 +12,10 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass
 
+from pydantic import TypeAdapter, ValidationError
+
 from aicsbench.comparison import ComparisonRow, compare_matrix, compare_trials, version_key
+from aicsbench.config.experiment import RunTitle
 from aicsbench.config.task import BenchmarkSpec
 from aicsbench.models.enums import ComparisonDimension, TrialStatus
 from aicsbench.models.results import TrialResult
@@ -31,6 +34,7 @@ from aicsbench.site.slugs import PathRegistry, slug
 from aicsbench.storage.base import ResultFilter
 
 LATEST_RUNS = 10
+_RUN_TITLE = TypeAdapter(RunTitle)
 
 _HARNESS_LABELS = {
     "agy": "Google Antigravity",
@@ -436,10 +440,14 @@ def _run_page(
         ):
             description = description.replace(f"{subject}:", f"{subject} (requested model):", 1)
     override = data.run_metadata.get(info.run_id)
+    try:
+        submitted_title = _RUN_TITLE.validate_python(bundle.manifest.experiment.get("title"))
+    except ValidationError:
+        submitted_title = None
     return Page(
         path=run_paths[info.run_id],
         kind="run",
-        title=(override and override.title) or title,
+        title=(override and override.title) or submitted_title or title,
         description=(override and override.description) or description,
         params={
             "run_id": info.run_id,

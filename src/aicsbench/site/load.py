@@ -8,6 +8,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
 
+from aicsbench.config.experiment import RunTitle
 from aicsbench.config.loader import SpecCatalog
 from aicsbench.models.results import RunManifest, TrialResult
 from aicsbench.submission.models import Problem, SubmissionInfo
@@ -19,10 +20,10 @@ log = logging.getLogger(__name__)
 class RunMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
-    title: str = Field(default="", min_length=1, max_length=100)
+    title: RunTitle = ""
     description: str = Field(default="", min_length=1, max_length=240)
 
-    @field_validator("title", "description")
+    @field_validator("description")
     @classmethod
     def plain_text(cls, value: str) -> str:
         if not value.isprintable() or "<" in value or ">" in value:
