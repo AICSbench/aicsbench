@@ -14,7 +14,7 @@ from aicsbench import __version__
 from aicsbench.config.loader import SpecCatalog
 from aicsbench.errors import BenchmarkError
 from aicsbench.reporting import trial_row
-from aicsbench.site.load import Skipped, load_bundles
+from aicsbench.site.load import Skipped, load_bundles, read_run_metadata
 from aicsbench.site.models import (
     EXPORT_SCHEMA,
     SCHEMAS,
@@ -94,7 +94,11 @@ def export_site(
 
     bundles, skipped = load_bundles(data_dir, catalog)
     specs = catalog.tasks()
-    site = SiteData(bundles, specs)
+    try:
+        metadata = read_run_metadata(data_dir, {bundle.submission.run_id for bundle in bundles})
+    except ValueError as exc:
+        raise SiteExportError(str(exc)) from exc
+    site = SiteData(bundles, specs, metadata)
     pages = Pages(pages=build_pages(site))
     rows = [
         TrialRow(

@@ -6,12 +6,42 @@ import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError, field_validator
+
 from aicsbench.config.loader import SpecCatalog
 from aicsbench.models.results import RunManifest, TrialResult
 from aicsbench.submission.models import Problem, SubmissionInfo
 from aicsbench.submission.validate import validate_bundle
 
 log = logging.getLogger(__name__)
+
+
+class RunMetadata(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(default="", min_length=1, max_length=100)
+    description: str = Field(default="", min_length=1, max_length=240)
+
+    @field_validator("title", "description")
+    @classmethod
+    def plain_text(cls, value: str) -> str:
+        if not value.isprintable() or "<" in value or ">" in value:
+            raise ValueError("must be single-line plain text without markup")
+        return value
+
+
+def read_run_metadata(data_dir: Path, run_ids: set[str]) -> dict[str, RunMetadata]:
+    path = data_dir / "run-metadata.json"
+    if not path.exists():
+        return {}
+    try:
+        entries = TypeAdapter(dict[str, RunMetadata]).validate_json(path.read_bytes())
+    except (OSError, ValidationError) as exc:
+        raise ValueError(f"{path.name}: {exc}") from exc
+    unknown = entries.keys() - run_ids
+    if unknown:
+        raise ValueError(f"{path.name}: unknown run IDs: {', '.join(sorted(unknown))}")
+    return entries
 
 
 @dataclass(frozen=True)

@@ -8,14 +8,15 @@ the layout table.
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import asdict, dataclass
 
 from aicsbench.comparison import ComparisonRow, compare_matrix, compare_trials, version_key
 from aicsbench.config.task import BenchmarkSpec
-from aicsbench.models.enums import ComparisonDimension
+from aicsbench.models.enums import ComparisonDimension, TrialStatus
 from aicsbench.models.results import TrialResult
-from aicsbench.site.load import Bundle
+from aicsbench.site.load import Bundle, RunMetadata
 from aicsbench.site.models import (
     Link,
     Matrix,
@@ -30,6 +31,23 @@ from aicsbench.site.slugs import PathRegistry, slug
 from aicsbench.storage.base import ResultFilter
 
 LATEST_RUNS = 10
+
+_HARNESS_LABELS = {
+    "agy": "Google Antigravity",
+    "amp": "Amp",
+    "claude": "Claude Code",
+    "codex": "Codex",
+    "commandcode": "Command Code",
+    "opencode": "OpenCode",
+}
+_MODEL_LABELS = {"gpt-6-luna": "GPT-6 Luna"}
+_STACK_LABELS = {
+    "fastapi-latest": "FastAPI",
+    "express-latest": "Express",
+    "laravel": "Laravel",
+    "rails": "Rails",
+    "go-chi": "Go Chi",
+}
 
 _AXES: dict[str, Callable[[TrialResult], str]] = {
     "stack": lambda trial: trial.environment.stack,
@@ -78,6 +96,7 @@ def to_row(row: ComparisonRow) -> Row:
 class SiteData:
     bundles: list[Bundle]
     catalog: dict[str, BenchmarkSpec]
+    run_metadata: dict[str, RunMetadata]
 
     def __post_init__(self) -> None:
         self.by_run = {bundle.submission.run_id: bundle for bundle in self.bundles}
@@ -239,6 +258,23 @@ def build_pages(data: SiteData) -> list[Page]:
     }
     task_ids = sorted({trial.task_id for trial in data.trials})
     task_paths = {task: paths.claim(f"/tasks/{slug(task)}/", f"task {task!r}") for task in task_ids}
+    run_pages = {
+        bundle.submission.run_id: _run_page(data, bundle, run_paths, task_paths)
+        for bundle in data.bundles
+    }
+    title_counts = Counter(page.title for page in run_pages.values())
+    run_links = {
+        run_id: Link(
+            path=page.path,
+            label=page.title
+            + (
+                f" · {data.by_run[run_id].manifest.created_at.date()}"
+                if title_counts[page.title] > 1
+                else ""
+            ),
+        )
+        for run_id, page in run_pages.items()
+    }
     fixed_pages = [
         ("/", "home"),
         ("/leaderboard/", "leaderboard"),
@@ -270,10 +306,7 @@ def build_pages(data: SiteData) -> list[Page]:
                 Link(path="/leaderboard/", label="Leaderboard"),
                 Link(path="/compare/", label="Compare"),
                 Link(path="/methodology/", label="Methodology"),
-                *(
-                    Link(path=run_paths[b.submission.run_id], label=f"Run {b.submission.run_id}")
-                    for b in reversed(latest[-LATEST_RUNS:])
-                ),
+                *(run_links[b.submission.run_id] for b in reversed(latest[-LATEST_RUNS:])),
             ],
         ),
         Page(
@@ -307,14 +340,13 @@ def build_pages(data: SiteData) -> list[Page]:
         ),
     ]
     for task in task_ids:
-        pages.extend(_task_pages(data, task, task_paths[task], paths, run_paths))
-    for bundle in data.bundles:
-        pages.append(_run_page(data, bundle, run_paths, task_paths))
+        pages.extend(_task_pages(data, task, task_paths[task], paths, run_links))
+    pages.extend(run_pages.values())
     return pages
 
 
 def _task_pages(
-    data: SiteData, task: str, task_path: str, paths: PathRegistry, run_paths: dict[str, str]
+    data: SiteData, task: str, task_path: str, paths: PathRegistry, run_links: dict[str, Link]
 ) -> list[Page]:
     trials = [trial for trial in data.trials if trial.task_id == task]
     title = data.task_title(task)
@@ -345,7 +377,7 @@ def _task_pages(
                 )
             )
     runs = sorted({trial.run_id for trial in trials})
-    links.extend(Link(path=run_paths[run], label=f"Run {run}") for run in runs)
+    links.extend(run_links[run] for run in runs)
     task_page = Page(
         path=task_path,
         kind="task",
@@ -362,13 +394,53 @@ def _run_page(
     data: SiteData, bundle: Bundle, run_paths: dict[str, str], task_paths: dict[str, str]
 ) -> Page:
     info = bundle.submission
+    task = data.task_title(info.task_id)
+    harnesses = sorted({_HARNESS_LABELS.get(t.agent.name, t.agent.name) for t in bundle.trials})
+    models = {
+        t.agent.model_key if t.agent.resolved_model else t.agent.requested_model
+        for t in bundle.trials
+    }
+    model_key = next(iter(models)) if len(models) == 1 else None
+    model = _MODEL_LABELS.get(model_key, model_key) if model_key else None
+    if len(harnesses) == 1:
+        subject = harnesses[0] + (f" + {model}" if model else "")
+    elif 1 < len(harnesses) <= 4:
+        subject = " vs ".join(harnesses)
+    else:
+        subject = f"{len(harnesses)} coding harnesses" if harnesses else "Coding agents"
+    title = f"{subject}: {task} Benchmark"
+    if len(title) > 100:
+        title = f"{task} Benchmark"
+
+    stack_ids = sorted({t.environment.stack for t in bundle.trials})
+    stacks = ", ".join(_STACK_LABELS.get(stack, stack) for stack in stack_ids)
+    coverage = (
+        f" across {stacks}"
+        if 0 < len(stack_ids) <= 5 and len(stacks) <= 70
+        else f" across {len(stack_ids)} stacks"
+        if stack_ids
+        else ""
+    )
+    passed = sum(t.status == TrialStatus.PASSED for t in bundle.trials)
+    tier = "Verified" if bundle.verified else "Community"
+    description = (
+        f"{passed} of {len(bundle.trials)} trials passed in this {task} v{info.task_version} "
+        f"benchmark{coverage}. {tier} result."
+    )
+    if len(subject) <= 70 and len(subject) + len(description) + 2 <= 240:
+        description = f"{subject}: {description}"
+        if (
+            model
+            and len(harnesses) == 1
+            and not any(t.agent.reported_model.is_available for t in bundle.trials)
+        ):
+            description = description.replace(f"{subject}:", f"{subject} (requested model):", 1)
+    override = data.run_metadata.get(info.run_id)
     return Page(
         path=run_paths[info.run_id],
         kind="run",
-        title=f"Run {info.run_id}",
-        description=f"Run {info.run_id} of {data.task_title(info.task_id)} "
-        f"(version {info.task_version}): {len(bundle.trials)} trial(s), "
-        + ("verified." if bundle.verified else "community result."),
+        title=(override and override.title) or title,
+        description=(override and override.description) or description,
         params={
             "run_id": info.run_id,
             "task": info.task_id,
@@ -376,5 +448,5 @@ def _run_page(
             "bundle": f"submissions/{info.task_id}/{info.run_id}/",
         },
         sections=[],
-        links=[Link(path=task_paths[info.task_id], label=data.task_title(info.task_id))],
+        links=[Link(path=task_paths[info.task_id], label=task)],
     )
