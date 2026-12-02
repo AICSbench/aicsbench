@@ -45,6 +45,11 @@ supported_stacks:
   - fastapi-latest
   - laravel
   - laravel13-boost
+  - codeigniter
+  - cakephp
+  - symfony
+  - yii
+  - slim
   - express
   - express-latest
   - rails

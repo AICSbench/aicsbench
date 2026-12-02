@@ -1,0 +1,26 @@
+id: slim
+language: php
+language_version: "8.5.12"
+framework: slim
+framework_version: "4.16.0"
+description: Slim with PHP 8.5.12 and PostgreSQL.
+dockerfile: php-api/Dockerfile
+environment_notes: |
+  - Slim and its PSR-7 implementation are installed. Add an HTTP entry point using Slim's AppFactory.
+  - PostgreSQL 18.7 is available via DATABASE_URL. Slim does not bundle an ORM; use the installed PDO PostgreSQL extension or add a persistence package.
+setup_commands:
+  - [composer, require, "slim/slim:4.16.0", "slim/psr7:1.8.1", --no-progress]
+version_probes:
+  language: [sh, -ec, "php -r 'echo PHP_VERSION;'"]
+  framework: [sh, -ec, "php -r 'require \"vendor/autoload.php\"; echo Composer\\InstalledVersions::getPrettyVersion(\"slim/slim\");'"]
+env:
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
