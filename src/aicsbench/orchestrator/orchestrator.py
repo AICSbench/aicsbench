@@ -954,7 +954,11 @@ def _drop_shadowed_api_key(
     bypass the gateway. The endpoint's own variable (``endpoint.api_key_env``)
     is never dropped.
     """
-    shadowed = set(adapter.default_auth(AuthMode.API_KEY).env) - {endpoint.api_key_env}
+    shadowed = (
+        set(adapter.default_auth(AuthMode.API_KEY).env)
+        - set(adapter.endpoint_auth(endpoint).env)
+        - {endpoint.api_key_env}
+    )
     env = [name for name in auth.env if name not in shadowed]
     env_from = {c: h for c, h in auth.env_from.items() if c not in shadowed}
     if env == auth.env and env_from == auth.env_from:

@@ -16,6 +16,7 @@ from typer.testing import CliRunner
 from aicsbench.agents import AgentRegistry, AgentTask
 from aicsbench.agents.claude_code import ClaudeCodeAdapter
 from aicsbench.agents.codex import CodexAdapter
+from aicsbench.agents.droid import DroidAdapter
 from aicsbench.agents.opencode import (
     OPENCODE_CONFIG_CONTENT,
     OPENCODE_PROVIDER_ID,
@@ -358,6 +359,26 @@ def test_codex_and_opencode_endpoint_auth_pass_the_variable_by_name() -> None:
 
 
 # -- auth resolution with an explicit provider key -----------------------------
+
+
+def test_droid_endpoint_keeps_factory_and_openai_credentials(env_settings: Any) -> None:
+    orchestrator = build(env_settings, FakeEnvironment())
+    orchestrator.registry.register(DroidAdapter, replace=True)
+    agent_selection = AgentSelection.model_validate(
+        selection(
+            "droid",
+            "gpt-5",
+            endpoint=endpoint_payload(
+                provider="openai",
+                base_url="https://api.openai.com/v1",
+                api_key_env="OPENAI_API_KEY",
+            ),
+        )
+    )
+    assert orchestrator.resolve_auth(agent_selection, AuthMode.API_KEY).env == [
+        "FACTORY_API_KEY",
+        "OPENAI_API_KEY",
+    ]
 
 
 def test_resolve_auth_drops_the_adapter_api_key_from_explicit_auth(

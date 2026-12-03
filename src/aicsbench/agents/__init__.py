@@ -24,4 +24,12 @@ __all__ = [
 ]
 
 # Built-in adapters register themselves in ``default_registry`` on import.
-from aicsbench.agents import agy, amp, claude_code, codex, commandcode, opencode  # noqa: E402, F401
+from aicsbench.agents import (  # noqa: E402, F401
+    agy,
+    amp,
+    claude_code,
+    codex,
+    commandcode,
+    droid,
+    opencode,
+)

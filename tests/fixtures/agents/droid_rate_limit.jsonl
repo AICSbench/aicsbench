@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","cwd":"/workspace","session_id":"c2bb83e1-1c3c-4f79-9edf-6b41619f8f08","tools":["Read","LS","Execute","Edit"],"model":"claude-opus-5-5","reasoning_effort":"high"}
+{"type":"error","source":"cli","message":"Error: You have reached your usage limit for this billing period.","timestamp":1795872962357,"session_id":"c2bb83e1-1c3c-4f79-9edf-6b41619f8f08"}

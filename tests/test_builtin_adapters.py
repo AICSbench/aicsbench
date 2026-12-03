@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,7 @@ from aicsbench.agents.claude_code import ClaudeCodeAdapter
 from aicsbench.agents.cli import CliAgentAdapter
 from aicsbench.agents.codex import CodexAdapter
 from aicsbench.agents.commandcode import CommandCodeAdapter
+from aicsbench.agents.droid import DroidAdapter
 from aicsbench.agents.opencode import OpenCodeAdapter
 from aicsbench.config.experiment import EndpointConfig
 from aicsbench.environment.base import CommandResult
@@ -63,7 +65,7 @@ def run(adapter: CliAgentAdapter, tmp_path: Path, sample: str, exit_code: int = 
 
 
 def test_builtins_are_registered() -> None:
-    assert {"agy", "amp", "claude", "codex", "commandcode", "opencode"} <= set(
+    assert {"agy", "amp", "claude", "codex", "commandcode", "droid", "opencode"} <= set(
         default_registry.names()
     )
 
@@ -98,6 +100,24 @@ def test_agy_image_layer_pins_official_linux_builds() -> None:
     assert "sha512sum -c -" in install
     assert '"modelProvider":"gemini"' in install
     assert '"mcp(*)"' in install
+    assert "latest" not in install
+
+
+def test_droid_image_layer_pins_official_linux_builds() -> None:
+    layer = DroidAdapter().image_layer()
+    assert layer.cli_version == "1.23.0"
+    assert layer.requires == []
+    assert layer.env == {"FACTORY_DROID_AUTO_UPDATE_ENABLED": "false"}
+    install = " ".join(layer.install_commands)
+    assert "/releases/1.23.0/linux/$arch/droid" in install
+    # Checksums published in the official x64, x64-baseline and arm64 manifests.
+    assert "1fe1febfe1366306ee62b9aefb6f37368760cae66cd7ea6488155390838fa17f" in install
+    assert "c26c382017f81a8d2f8670bcd416bb0d4ae3ec38d5b5eb94673af89a57d99067" in install
+    assert "41d8ce14e6e81eb72917c4d4bc1e2e23162ef04944eb59f3d3fa7ee136186281" in install
+    assert "sha256sum -c -" in install
+    assert "x64-baseline" in install
+    assert "grep -qi avx2 /proc/cpuinfo" in install
+    assert "grep -qi glibc" in install
     assert "latest" not in install
 
 
@@ -155,6 +175,17 @@ def test_amp_auth_is_api_key_only() -> None:
     assert amp.capabilities().supported_auth_modes == (AuthMode.API_KEY,)
     with pytest.raises(ConfigurationError, match="API-key only"):
         amp.default_auth(AuthMode.SUBSCRIPTION)
+
+
+def test_droid_auth_is_api_key_only() -> None:
+    droid = DroidAdapter()
+    auth = droid.default_auth(AuthMode.API_KEY)
+    assert auth.env == ["FACTORY_API_KEY"]
+    assert auth.missing({}) == ["environment variable FACTORY_API_KEY is not set"]
+    assert auth.missing({"FACTORY_API_KEY": "fk-test"}) == []
+    assert droid.capabilities().supported_auth_modes == (AuthMode.API_KEY,)
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        droid.default_auth(AuthMode.SUBSCRIPTION)
 
 
 def test_opencode_api_key_variable_is_configurable() -> None:
@@ -235,6 +266,59 @@ def test_amp_built_in_mode_uses_mode_not_model(tmp_path: Path) -> None:
     assert "--model" not in cmd
 
 
+def test_droid_command(tmp_path: Path) -> None:
+    cmd = DroidAdapter().build_command(
+        task(tmp_path, model="claude-opus-5-5", reasoning_effort="high")
+    )
+    assert cmd[:4] == ["droid", "exec", "--output-format", "stream-json"]
+    assert cmd[cmd.index("--cwd") + 1] == "/workspace"
+    assert cmd[cmd.index("--auto") + 1] == "medium"
+    assert "--disable-builtin-skills" in cmd
+    assert cmd[cmd.index("--model") + 1] == "claude-opus-5-5"
+    assert cmd[cmd.index("--reasoning-effort") + 1] == "high"
+    assert cmd[-2:] == ["--", "Build the API"]
+
+
+def test_droid_openai_byok(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="openai", base_url="https://api.openai.com/v1", api_key_env="OPENAI_API_KEY"
+    )
+    adapter = DroidAdapter()
+    runner = StubRunner((SAMPLES / "droid_success.jsonl").read_text())
+    result = adapter.run(task(tmp_path, model="gpt-5", endpoint=endpoint), runner)
+    assert result.succeeded
+    settings = json.loads(runner.calls[0]["command"][-1])
+    assert settings["customModels"] == [
+        {
+            "model": "gpt-5",
+            "displayName": "AICSbench",
+            "baseUrl": endpoint.base_url,
+            "apiKey": "${OPENAI_API_KEY}",
+            "provider": "openai",
+        }
+    ]
+    assert result.command[result.command.index("--model") + 1] == "custom:AICSbench-0"
+    assert adapter.endpoint_auth(endpoint).env == ["FACTORY_API_KEY", "OPENAI_API_KEY"]
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        adapter.build_command(task(tmp_path, endpoint=endpoint))
+    with pytest.raises(ConfigurationError, match="reasoning effort"):
+        adapter.build_command(
+            task(tmp_path, model="gpt-5", endpoint=endpoint, reasoning_effort="high")
+        )
+
+
+def test_droid_rejects_other_endpoints_and_unknown_options(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="openrouter", base_url="https://example.com", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="only the openai provider"):
+        DroidAdapter().build_command(task(tmp_path, model="claude-opus-5-5", endpoint=endpoint))
+    with pytest.raises(ConfigurationError, match="only the openai provider"):
+        DroidAdapter().endpoint_auth(endpoint)
+    with pytest.raises(ValueError, match="unknown droid options"):
+        DroidAdapter().validate_options({"autonomy": "high"})
+
+
 def test_amp_rejects_custom_endpoints(tmp_path: Path) -> None:
     endpoint = EndpointConfig(
         provider="openrouter", base_url="https://example.com", api_key_env="K"
@@ -251,10 +335,16 @@ def test_defaults_omit_model_and_effort(tmp_path: Path) -> None:
         AmpAdapter(),
         ClaudeCodeAdapter(),
         CodexAdapter(),
+        DroidAdapter(),
         OpenCodeAdapter(),
     ):
         cmd = adapter.build_command(task(tmp_path))
-        assert "--model" not in cmd and "--effort" not in cmd and "--variant" not in cmd
+        assert (
+            "--model" not in cmd
+            and "--effort" not in cmd
+            and "--reasoning-effort" not in cmd
+            and "--variant" not in cmd
+        )
 
 
 # -- parsing real output samples ------------------------------------------------------
@@ -572,12 +662,126 @@ def test_amp_error_without_usage(tmp_path: Path) -> None:
     assert result.usage.turns.value == 0
 
 
+def test_droid_success(tmp_path: Path) -> None:
+    result, runner = run(DroidAdapter(), tmp_path, "droid_success.jsonl")
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    assert not result.reported_failure
+    tokens = result.usage.tokens
+    # Droid counts cache writes and reads outside input_tokens, like Anthropic
+    # message usage; the adapter adds them back.
+    assert tokens.input_tokens.value == 1200 + 300 + 4000
+    assert tokens.cached_input_tokens.value == 4000
+    assert tokens.output_tokens.value == 250
+    assert tokens.reasoning_tokens.value == 120
+    assert tokens.total_tokens.value == (1200 + 300 + 4000) + 250
+    assert tokens.accounting_scheme is None
+    # Factory credits are not USD cost; they stay in the raw usage.
+    assert not result.usage.cost.is_available
+    assert "1500 Factory credits" in (result.usage.cost.note or "")
+    assert result.usage.turns.value == 3
+    assert result.reported_model.value == "claude-opus-5-5"
+    assert result.raw["session_id"].startswith("0f1e2d3c")
+    assert result.raw["model"] == "claude-opus-5-5"
+    assert result.raw["reasoning_effort"] == "high"
+    assert result.raw["init"]["cwd"] == "/workspace"
+    assert "Execute" in result.raw["init"]["tools"]
+    assert result.raw["tool_calls"] == 2
+    assert result.raw["tool_errors"] == 1
+    assert result.raw["messages"] == 1
+    assert result.raw["final_text"] == "Implemented the URL shortener API and its tests."
+    assert result.raw["usage"]["factory_credits"] == 1500
+    assert result.command[-1] == "<prompt>"
+    assert "Build the API" not in result.command
+    assert runner.calls[0]["workdir"] == "/workspace"
+    assert runner.calls[0]["timeout"] == 600
+
+
+def test_droid_auth_failure_is_not_success(tmp_path: Path) -> None:
+    result, _ = run(DroidAdapter(), tmp_path, "droid_auth_failure.jsonl", exit_code=1)
+    assert not result.succeeded and result.reported_failure
+    assert result.error and "Authentication failed" in result.error
+    assert not result.rate_limit_events
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.cached_input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.reasoning_tokens,
+        result.usage.tokens.total_tokens,
+        result.usage.turns,
+    ):
+        assert not metric.is_available
+    assert not result.usage.cost.is_available
+    # The init event names the resolved model before auth; no model answered.
+    assert not result.reported_model.is_available
+    assert result.raw["model"] == "claude-opus-5-5"
+    assert result.raw["errors"][0].startswith("Error: Authentication failed")
+
+
+def test_droid_in_band_error_is_not_success(tmp_path: Path) -> None:
+    result, _ = run(DroidAdapter(), tmp_path, "droid_auth_failure.jsonl", exit_code=0)
+    assert result.reported_failure and not result.succeeded
+    assert result.error and "Authentication failed" in result.error
+
+
+def test_droid_completion_wins_over_nonfatal_error_event(tmp_path: Path) -> None:
+    runner = StubRunner(
+        '{"type":"system","subtype":"init","session_id":"s","model":"gpt-6.2-sol"}\n'
+        '{"type":"error","source":"tool","message":"Error: one tool call failed"}\n'
+        '{"type":"completion","finalText":"Done.","numTurns":2,"session_id":"s",'
+        '"usage":{"input_tokens":10,"output_tokens":5}}\n'
+    )
+    result = DroidAdapter().run(task(tmp_path), runner)
+    assert result.succeeded
+    assert result.error is None
+    assert result.raw["errors"] == ["Error: one tool call failed"]
+    assert result.usage.tokens.total_tokens.value == 15
+
+
+def test_droid_rate_limit(tmp_path: Path) -> None:
+    result, _ = run(DroidAdapter(), tmp_path, "droid_rate_limit.jsonl", exit_code=1)
+    assert result.stopped_by_rate_limit
+    assert "usage limit" in result.rate_limit_events[0].message
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_droid_absent_usage_is_unavailable_not_zero(tmp_path: Path) -> None:
+    result, _ = run(DroidAdapter(), tmp_path, "droid_absent_usage.jsonl")
+    assert result.succeeded
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.cached_input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.reasoning_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+        assert metric.value is None
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 1
+    assert result.reported_model.value == "gpt-6.2-sol"
+
+
+def test_droid_stderr_replaces_missing_completion_error(tmp_path: Path) -> None:
+    runner = StubRunner("", exit_code=2, stderr="error: unknown option '--bogus'\n")
+    result = DroidAdapter().run(task(tmp_path), runner)
+    assert result.error == "error: unknown option '--bogus'"
+    assert result.reported_failure and not result.succeeded
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_droid_provider_is_factory() -> None:
+    from aicsbench.models.results import AgentRecord
+
+    assert AgentRecord.default_provider("droid", "claude-opus-5-5") == "factory"
+
+
 def test_garbage_output_is_unavailable_not_zero(tmp_path: Path) -> None:
     for adapter in (
         AgyAdapter(),
         AmpAdapter(),
         ClaudeCodeAdapter(),
         CodexAdapter(),
+        DroidAdapter(),
         OpenCodeAdapter(),
     ):
         runner = StubRunner("segmentation fault\n", exit_code=139)
@@ -602,6 +806,7 @@ def test_limit_text_in_stderr_is_detected(tmp_path: Path) -> None:
         ("1.19.5\n", "1.19.5"),
         ("1.5.14\n", "1.5.14"),
         ("0.0.1795276835-g0feb0c\n", "0.0.1795276835-g0feb0c"),
+        ("1.23.0\n", "1.23.0"),
     ],
 )
 def test_version_parsing(output: str, version: str) -> None:

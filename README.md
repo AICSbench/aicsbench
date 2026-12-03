@@ -67,8 +67,9 @@ aicsbench dashboard --port 8765
 ```
 
 In results, the agent CLI is called the **harness** (`claude`, `codex`,
-`commandcode`, `agy`, `opencode`, `amp`); `--by harness_version` compares the
-versions it reported, and `--by` takes up to three comma-separated dimensions.
+`commandcode`, `agy`, `opencode`, `amp`, `droid`); `--by harness_version`
+compares the versions it reported, and `--by` takes up to three
+comma-separated dimensions.
 `--tasks` (alias `--matrix`) compares the same groups across several tasks: one
 column per task (newest version, or `<id>@<version>`), each exactly the
 single-task comparison, plus an overall success rate, coverage and mean rank
@@ -228,7 +229,7 @@ src/aicsbench/
   cli/            Typer entry point (`aicsbench`)
   config/         Pydantic schemas: tasks, stacks, experiments, platform settings; YAML/JSON loader
   models/         Enums, metric schemas (with explicit availability), result records
-  agents/         AgentAdapter interface, registry, built-in claude/codex/commandcode/agy/opencode/amp adapters
+  agents/         AgentAdapter interface, registry, built-in claude/codex/commandcode/agy/opencode/amp/droid adapters
   environment/    ExecutionEnvironment interface, Docker implementation, per-trial workspaces
   orchestrator/   Planning (randomized, seeded), trial execution, git metrics, JUnit parsing
   dashboard.py     Loopback-only comparison dashboard
@@ -238,6 +239,7 @@ benchmarks/
   stacks/<id>.yaml       Stack (language + framework + services) definitions
 examples/experiment.yaml Example experiment matrix
 examples/agy-api-key.yaml Example API-key experiment (Google Antigravity)
+examples/droid-api-key.yaml Example API-key experiment (Factory Droid)
 tests/                   Unit tests (pytest); tests/integration needs Docker
 ```
 
