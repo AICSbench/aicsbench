@@ -103,7 +103,11 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         update={
             "run_id": RUN_ID,
             "host": {**manifest.host, "hostname": "secret-box", "cwd": str(home / "bench")},
-            "experiment": {**manifest.experiment, "config": str(home / "exp.yaml")},
+            "experiment": {
+                **manifest.experiment,
+                "config": str(home / "exp.yaml"),
+                "title": "Task Management API: Harness Benchmark",
+            },
         }
     )
     store = JsonResultStore(results)
@@ -191,6 +195,7 @@ def test_out_writes_sanitized_bundle_that_validates(env: dict[str, Any]) -> None
     manifest = json.loads((bundle / "manifest.json").read_text())
     assert set(manifest["host"]) == {"platform", "python", "machine"}
     assert manifest["experiment"]["config"] == "~/exp.yaml"
+    assert manifest["experiment"]["title"] == "Task Management API: Harness Benchmark"
     trial = json.loads((bundle / "trials" / "trial-001.json").read_text())
     assert trial["log_files"] == {"agent_stdout": "logs/trial-001.tar.gz#agent.stdout.log"}
     assert trial["raw"] == {"cwd": "<workspace>/trial-001/workspace"}

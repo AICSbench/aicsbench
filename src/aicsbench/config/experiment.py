@@ -4,15 +4,28 @@ from __future__ import annotations
 
 import contextlib
 import ipaddress
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from urllib.parse import urlsplit
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import AfterValidator, Field, StringConstraints, field_validator, model_validator
 
 from aicsbench.config._base import SLUG_PATTERN, StrictModel
 from aicsbench.config.auth import AgentAuthConfig
 from aicsbench.config.task import Timeouts
 from aicsbench.models.enums import AuthMode, ToolingMode
+
+
+def _plain_run_title(value: str) -> str:
+    if not value.isprintable() or "<" in value or ">" in value:
+        raise ValueError("must be single-line plain text without markup")
+    return value
+
+
+RunTitle = Annotated[
+    str,
+    StringConstraints(strict=True, strip_whitespace=True, min_length=1, max_length=100),
+    AfterValidator(_plain_run_title),
+]
 
 
 class EndpointConfig(StrictModel):
@@ -234,6 +247,7 @@ class ToolingConfig(StrictModel):
 class ExperimentConfig(StrictModel):
     """A full experiment matrix: agents x stacks x trials for one task."""
 
+    title: RunTitle | None = None
     task: str = Field(pattern=SLUG_PATTERN)
     agents: list[AgentSelection] = Field(min_length=1)
     stacks: list[str] = Field(min_length=1)

@@ -16,7 +16,7 @@ from aicsbench.cli.app import app
 from aicsbench.comparison import compare_matrix, compare_trials
 from aicsbench.models import ComparisonDimension, TrialStatus
 from aicsbench.models.results import TrialResult
-from aicsbench.site.export import export_site
+from aicsbench.site.export import SiteExportError, export_site
 from aicsbench.site.slugs import SlugCollisionError
 from aicsbench.storage import JsonResultStore
 from aicsbench.storage.base import ResultFilter
@@ -61,6 +61,60 @@ def fixture_data(tmp_path: Path) -> Path:
     data = tmp_path / "data"
     write_fixture_data(data)
     return data
+
+
+def test_run_metadata_changes_copy_not_run_identity(fixture_data: Path, tmp_path: Path) -> None:
+    path = "/runs/run-community-001/"
+    out = tmp_path / "out"
+    run_export(fixture_data, out)
+    original = pages_of(out)[path]
+    assert original["title"] == "Claude Code + claude-opus-5-5: Task Management REST API Benchmark"
+    assert "0 of 2 trials passed" in original["description"]
+    assert "Community result" in original["description"]
+    assert "Claude Code vs Codex" in pages_of(out)["/runs/run-verified-001/"]["title"]
+    bundle = fixture_data / "submissions" / "task-management-api" / "run-community-001"
+    manifest_path = bundle / "manifest.json"
+    manifest_data = json.loads(manifest_path.read_bytes())
+    submission_path = bundle / "submission.json"
+    submission = json.loads(submission_path.read_bytes())
+    for submitted_title, expected in [
+        ("Benchmark <tag>", original["title"]),
+        ("Task API: Claude Code benchmark", "Task API: Claude Code benchmark"),
+    ]:
+        manifest_data["experiment"]["title"] = submitted_title
+        payload = json.dumps(manifest_data).encode()
+        manifest_path.write_bytes(payload)
+        submission["files"]["manifest.json"] = hashlib.sha256(payload).hexdigest()
+        submission_path.write_text(json.dumps(submission), encoding="utf-8")
+        run_export(fixture_data, out)
+        pages = pages_of(out)
+        assert pages[path] == {**original, "title": expected}
+        assert {"path": path, "label": expected} in pages["/"]["links"]
+    (fixture_data / "run-metadata.json").write_text(
+        '{"run-community-001": {"title": "  Claude Code on Laravel  "}}', encoding="utf-8"
+    )
+    run_export(fixture_data, out)
+    pages = pages_of(out)
+    assert pages[path] == {**original, "title": "Claude Code on Laravel"}
+    for source in ("/", "/tasks/task-management-api/"):
+        assert {"path": path, "label": "Claude Code on Laravel"} in pages[source]["links"]
+
+
+@pytest.mark.parametrize(
+    ("run_id", "metadata", "message"),
+    [
+        ("missing", {"title": "Good title"}, "unknown run IDs: missing"),
+        ("run-community-001", {"title": "  "}, "title"),
+        ("run-community-001", {"description": "<b>Markup</b>"}, "plain text"),
+        ("run-community-001", {"title": "x" * 101}, "title"),
+    ],
+)
+def test_invalid_run_metadata_refuses_export(
+    fixture_data: Path, tmp_path: Path, run_id: str, metadata: dict[str, str], message: str
+) -> None:
+    (fixture_data / "run-metadata.json").write_text(json.dumps({run_id: metadata}), "utf-8")
+    with pytest.raises(SiteExportError, match=message):
+        run_export(fixture_data, tmp_path / "out")
 
 
 # --- the committed fixture ----------------------------------------------------
