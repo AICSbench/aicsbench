@@ -68,7 +68,7 @@ You can override any of them per agent in the experiment file.
 | Codex CLI | file `~/.codex/auth.json` (created by `codex login`, ChatGPT plan) | env `CODEX_API_KEY` (read directly by `codex exec`) |
 | OpenCode | file `~/.local/share/opencode/auth.json` (created by `opencode auth login`) | env named by the adapter option `api_key_env`, default `ANTHROPIC_API_KEY` |
 | Kilo CLI | file `~/.local/share/kilo/auth.json` (created by `kilo auth login`) | env `KILO_API_KEY` (Kilo Gateway); an endpoint run uses the endpoint's `api_key_env` instead |
-| GitHub Copilot CLI | env `COPILOT_GITHUB_TOKEN` (fine-grained PAT with "Copilot Requests"; `GH_TOKEN`/`GITHUB_TOKEN` also work if set through an explicit `auth` override) | env `COPILOT_PROVIDER_API_KEY` (BYOK); an endpoint run uses the endpoint's `api_key_env` instead |
+| GitHub Copilot CLI | env `COPILOT_GITHUB_TOKEN` (fine-grained PAT with "Copilot Requests"; `GH_TOKEN`/`GITHUB_TOKEN` also work if set through an explicit `auth` override) | **requires an `endpoint`** (BYOK) with an explicit model: the endpoint's `api_key_env` supplies the key. There is no standalone `COPILOT_PROVIDER_API_KEY` mode. |
 | Cursor CLI | **not supported** (the interactive `agent login` credential store is not documented for unattended containers) | env `CURSOR_API_KEY` (Cursor user API key) |
 | Google Antigravity (`agy`) | **not supported** (official headless auth needs an interactive sign-in plus a Linux keyring; the container file-token path is not read back) | env `GEMINI_API_KEY`; the image sets `modelProvider: gemini` in `~/.gemini/antigravity-cli/settings.json` |
 | Amp | **not supported** | env `AMP_API_KEY` (an access token from Amp Settings, or a service account's key) |

@@ -51,6 +51,9 @@ class ResultFilter(BaseModel):
             self.model is None
             or self.model == r.agent.model_label
             or self.model.lower() == r.agent.model_key
+            # A harness may report a display name (Cursor: "Composer 2.5") for
+            # a requested ID ("composer-2.5"); the request must still select it.
+            or self.model == r.agent.requested_model
         )
 
 

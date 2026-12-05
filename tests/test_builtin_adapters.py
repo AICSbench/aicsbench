@@ -50,19 +50,38 @@ class StubRunner:
 
 
 class UsageFileRunner(StubRunner):
-    """A StubRunner that also serves Copilot's in-container usage file."""
+    """A StubRunner that also serves Copilot's in-container usage file.
 
-    def __init__(self, stdout: str, usage: str, exit_code: int = 0, stderr: str = "") -> None:
+    ``usage`` may be a callable, so a test can make the summary appear only
+    after a particular command ran (or never).
+    """
+
+    def __init__(
+        self,
+        stdout: str,
+        usage: str | Any,
+        exit_code: int = 0,
+        stderr: str = "",
+    ) -> None:
         super().__init__(stdout, exit_code, stderr)
         self.usage = usage
 
     def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
         if list(command)[:1] == ["cat"]:
             self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+            text = self.usage() if callable(self.usage) else self.usage
+            if text is None:
+                return CommandResult(
+                    command=list(command),
+                    exit_code=1,
+                    stdout="",
+                    stderr="No such file or directory",
+                    duration_seconds=0.0,
+                )
             return CommandResult(
                 command=list(command),
                 exit_code=0,
-                stdout=self.usage,
+                stdout=text,
                 stderr="",
                 duration_seconds=0.0,
             )
@@ -640,7 +659,8 @@ def test_copilot_success(tmp_path: Path) -> None:
     assert result.raw["result"]["exitCode"] == 0
     assert result.raw["usage_file"]["modelMetrics"]["mock-model"]["usage"]["inputTokens"] == 11
     assert result.command[-1] == "<prompt>"
-    assert runner.calls[0]["workdir"] == "/workspace"
+    agent_call = next(call for call in runner.calls if call["command"][0] == "copilot")
+    assert agent_call["workdir"] == "/workspace"
     assert any(call["command"][0] == "cat" for call in runner.calls)
 
 
@@ -650,6 +670,18 @@ def test_copilot_rate_limit(tmp_path: Path) -> None:
     assert result.error and "rate limit" in result.error.lower()
     assert result.rate_limit_events[0].message.startswith("You have exceeded your rate limit")
     assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_copilot_removes_a_stale_usage_file_before_the_run(tmp_path: Path) -> None:
+    # A repair attempt reuses the container: if the new attempt stops before
+    # writing its summary, the previous attempt's file must not be read again.
+    runner = UsageFileRunner('{"type":"result","exitCode":1,"usage":{}}\n', None, exit_code=1)
+    result = CopilotAdapter().run(task(tmp_path), runner)
+    commands = [call["command"] for call in runner.calls]
+    assert commands[0][:2] == ["rm", "-f"]
+    assert any(cmd[0] == "cat" for cmd in commands)
+    assert not result.usage.tokens.input_tokens.is_available
+    assert "usage_file" not in result.raw
 
 
 def test_copilot_failed_run_does_not_report_zero_usage(tmp_path: Path) -> None:
@@ -712,11 +744,13 @@ def test_cursor_success(tmp_path: Path) -> None:
     result, runner = run(CursorAdapter(), tmp_path, "cursor_success.jsonl")
     assert result.succeeded and result.error is None and not result.rate_limit_events
     tokens = result.usage.tokens
-    assert tokens.input_tokens.value == 100
+    # The pinned CLI subtracts both cache buckets before emitting inputTokens,
+    # so the adapter adds them back to keep "all input, of which cached".
+    assert tokens.input_tokens.value == 100 + 40 + 10
     assert tokens.cached_input_tokens.value == 40
     assert tokens.output_tokens.value == 20
     assert tokens.reasoning_tokens.value == 5
-    assert tokens.total_tokens.value == 100 + 20
+    assert tokens.total_tokens.value == (100 + 40 + 10) + 20
     assert not result.usage.cost.is_available
     assert result.usage.turns.value == 1
     assert result.reported_model.value == "Composer 2.5"

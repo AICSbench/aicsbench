@@ -129,6 +129,20 @@ def test_model_filter_uses_resolved_model(tmp_path: Path) -> None:
     assert len(list(store.iter_trials(ResultFilter(model="full-model-id")))) == 1
 
 
+def test_model_filter_also_matches_the_requested_model(tmp_path: Path) -> None:
+    # Cursor reports a display name for a requested ID; filtering by the ID the
+    # experiment asked for must still select the trial.
+    store = JsonResultStore(tmp_path)
+    store.save_manifest(manifest("r1"))
+    t = trial("r1", "t1", "cursor", TrialStatus.PASSED)
+    t.agent.requested_model = "composer-2.5"
+    t.agent.resolved_model = "Composer 2.5"
+    store.save_trial(t)
+    assert len(list(store.iter_trials(ResultFilter(model="composer-2.5")))) == 1
+    assert len(list(store.iter_trials(ResultFilter(model="Composer 2.5")))) == 1
+    assert len(list(store.iter_trials(ResultFilter(model="other-model")))) == 0
+
+
 def test_harness_version_filter(tmp_path: Path) -> None:
     store = JsonResultStore(tmp_path)
     store.save_manifest(manifest("r1"))

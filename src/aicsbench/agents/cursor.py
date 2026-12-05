@@ -220,14 +220,21 @@ class CursorAdapter(CliAgentAdapter):
 
         inputs = totals["inputTokens"] if seen["inputTokens"] else None
         outputs = totals["outputTokens"] if seen["outputTokens"] else None
+        # The pinned CLI emits inputTokens as max(inputTokens - cacheReadTokens
+        # - cacheWriteTokens, 0) before writing the usage event, so it is
+        # uncached input. Add both cache buckets back to keep the platform's
+        # "all input tokens, of which cached" meaning.
+        written = totals["cacheWriteTokens"] if seen["cacheWriteTokens"] else 0
+        read = totals["cacheReadTokens"] if seen["cacheReadTokens"] else 0
+        total_in = None if inputs is None else inputs + written + read
         tokens = TokenUsage(
             accounting_scheme=None,
-            input_tokens=metric("inputTokens", "includes cache reads and writes"),
+            input_tokens=token_metric(total_in, "input + cache writes + cache reads"),
             cached_input_tokens=metric("cacheReadTokens"),
             output_tokens=metric("outputTokens"),
             reasoning_tokens=metric("reasoningTokens"),
             total_tokens=token_metric(
-                None if inputs is None or outputs is None else inputs + outputs
+                None if total_in is None or outputs is None else total_in + outputs
             ),
         )
         usage = UsageMetrics(

@@ -59,10 +59,10 @@ network with its services and can make outbound HTTPS requests.
 Notes:
 
 - **Tokens are normalised** to "all input tokens, of which cached". Anthropic,
-  Amp, OpenCode and Kilo count cache reads and writes outside `input_tokens`, so
-  the adapters add them back; Codex, Copilot and Cursor already include cached
-  tokens in their input count. Counts are still only comparable within one
-  `accounting_scheme`.
+  Amp, OpenCode, Kilo and Cursor count cache reads and writes outside
+  `input_tokens`, so the adapters add them back; Codex and Copilot already
+  include cached tokens in their input count. Counts are still only comparable
+  within one `accounting_scheme`.
 - **Cost under a subscription** is always recorded as unavailable by the
   orchestrator; a figure the CLI prints anyway is kept separately.
 - Anything an agent does not report is **unavailable**, never zero.
@@ -260,10 +260,12 @@ it did not. Reasoning effort is expressed in the model ID (for example
 `composer-2.5[effort=high]`); a separate `reasoning_effort` is rejected.
 
 The pinned build emits `usage`/`model_call` events in `stream-json` (not listed
-on the output-format page at the time of checking); the adapter sums input,
-cached, output and reasoning tokens when present and leaves them unavailable
-otherwise. Cost is unavailable. Turns are model calls. The selected model is
-taken from the `system`/`init` event.
+on the output-format page at the time of checking). Its `inputTokens` is
+uncached input: the CLI subtracts both cache buckets before writing the event,
+so the adapter adds them back to keep "all input, of which cached". Cost is
+unavailable. Turns are model calls. The selected model is taken from the
+`system`/`init` event; filtering results by the requested ID still selects the
+trial.
 
 ## Not yet supported
 

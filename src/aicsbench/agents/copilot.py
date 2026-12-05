@@ -163,6 +163,10 @@ class CopilotAdapter(CliAgentAdapter):
 
     def run(self, task: AgentTask, runner: CommandRunner) -> AgentRunResult:
         """Run Copilot, then read the usage summary it wrote in the container."""
+        # Repair attempts reuse the same container and trial id. Drop any summary
+        # a previous attempt left behind, so this attempt can only report usage it
+        # wrote itself; otherwise a run that stops early re-reads stale totals.
+        runner.run(["rm", "-f", self._usage_path(task)], timeout_seconds=30)
         result = super().run(task, runner)
         usage = self._read_usage_file(runner, self._usage_path(task))
         if usage is not None:
