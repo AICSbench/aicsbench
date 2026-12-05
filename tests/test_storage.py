@@ -111,7 +111,10 @@ def test_model_key_strips_provider_only_for_provider_model_harnesses() -> None:
     assert record("codex", "openai/gpt-6-luna").model_key == "openai/gpt-6-luna"
     assert record("opencode", "openai/gpt-6-luna").model_key == "gpt-6-luna"
     assert record("opencode", "openrouter/openai/gpt-6-luna").model_key == "openai/gpt-6-luna"
+    assert record("kilo", "commandcode/deepseek-v4.1-flash").model_key == "deepseek-v4.1-flash"
     assert record("claude", "Claude-Opus-5-5").model_key == "claude-opus-5-5"
+    assert record("copilot", "deepseek-v4.1-flash").model_key == "deepseek-v4.1-flash"
+    assert record("cursor", "Composer-2.5").model_key == "composer-2.5"
     assert record("amp", "zhipuai/glm-5.3-flash").model_key == "glm-5.3-flash"
     assert record("amp", "high").model_key == "high"
 

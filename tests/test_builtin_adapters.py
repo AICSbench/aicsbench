@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -14,6 +15,9 @@ from aicsbench.agents.claude_code import ClaudeCodeAdapter
 from aicsbench.agents.cli import CliAgentAdapter
 from aicsbench.agents.codex import CodexAdapter
 from aicsbench.agents.commandcode import CommandCodeAdapter
+from aicsbench.agents.copilot import CopilotAdapter
+from aicsbench.agents.cursor import CursorAdapter
+from aicsbench.agents.kilo import KiloAdapter
 from aicsbench.agents.opencode import OpenCodeAdapter
 from aicsbench.config.experiment import EndpointConfig
 from aicsbench.environment.base import CommandResult
@@ -45,6 +49,26 @@ class StubRunner:
         )
 
 
+class UsageFileRunner(StubRunner):
+    """A StubRunner that also serves Copilot's in-container usage file."""
+
+    def __init__(self, stdout: str, usage: str, exit_code: int = 0, stderr: str = "") -> None:
+        super().__init__(stdout, exit_code, stderr)
+        self.usage = usage
+
+    def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+        if list(command)[:1] == ["cat"]:
+            self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+            return CommandResult(
+                command=list(command),
+                exit_code=0,
+                stdout=self.usage,
+                stderr="",
+                duration_seconds=0.0,
+            )
+        return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+
 def task(tmp_path: Path, **kw: Any) -> AgentTask:
     defaults: dict[str, Any] = dict(
         trial_id="t1",
@@ -63,13 +87,30 @@ def run(adapter: CliAgentAdapter, tmp_path: Path, sample: str, exit_code: int = 
 
 
 def test_builtins_are_registered() -> None:
-    assert {"agy", "amp", "claude", "codex", "commandcode", "opencode"} <= set(
-        default_registry.names()
-    )
+    assert {
+        "agy",
+        "amp",
+        "claude",
+        "codex",
+        "commandcode",
+        "copilot",
+        "cursor",
+        "kilo",
+        "opencode",
+    } <= set(default_registry.names())
 
 
 @pytest.mark.parametrize(
-    "cls", [AmpAdapter, ClaudeCodeAdapter, CodexAdapter, CommandCodeAdapter, OpenCodeAdapter]
+    "cls",
+    [
+        AmpAdapter,
+        ClaudeCodeAdapter,
+        CodexAdapter,
+        CommandCodeAdapter,
+        CopilotAdapter,
+        KiloAdapter,
+        OpenCodeAdapter,
+    ],
 )
 def test_image_layer_pins_version_and_needs_node(cls: type[CliAgentAdapter]) -> None:
     layer = cls().image_layer()
@@ -77,6 +118,23 @@ def test_image_layer_pins_version_and_needs_node(cls: type[CliAgentAdapter]) -> 
     assert "node" in layer.requires
     assert all(f"@{cls.cli_version}" in c for c in layer.install_commands)
     assert "latest" not in " ".join(layer.install_commands)
+
+
+def test_cursor_image_layer_pins_the_official_package() -> None:
+    layer = CursorAdapter().image_layer()
+    assert layer.cli_version == "2026.12.04-3564be9"
+    assert layer.requires == []
+    install = " ".join(layer.install_commands)
+    assert (
+        "https://downloads.cursor.com/lab/2026.12.04-3564be9/linux/${arch}/agent-cli-package.tar.gz"
+    ) in install
+    assert "x86_64|amd64) arch=x64" in install
+    assert "aarch64|arm64) arch=arm64" in install
+    assert (
+        "ln -sf /opt/cursor-agent/2026.12.04-3564be9/cursor-agent /usr/local/bin/agent" in install
+    )
+    assert "agent --version" in install
+    assert "latest" not in install
 
 
 def test_agy_image_layer_pins_official_linux_builds() -> None:
@@ -147,6 +205,40 @@ def test_file_credentials_land_in_agent_home() -> None:
     assert codex.target == "/home/agent/.codex/auth.json"
     oc = OpenCodeAdapter().default_auth(AuthMode.SUBSCRIPTION).files[0]
     assert oc.target == "/home/agent/.local/share/opencode/auth.json"
+    kilo = KiloAdapter().default_auth(AuthMode.SUBSCRIPTION).files[0]
+    assert kilo.target == "/home/agent/.local/share/kilo/auth.json"
+
+
+def test_copilot_auth_modes() -> None:
+    adapter = CopilotAdapter()
+    assert adapter.default_auth(AuthMode.SUBSCRIPTION).env == ["COPILOT_GITHUB_TOKEN"]
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["COPILOT_PROVIDER_API_KEY"]
+    assert adapter.capabilities().supported_auth_modes == (
+        AuthMode.SUBSCRIPTION,
+        AuthMode.API_KEY,
+    )
+
+
+def test_kilo_auth_modes() -> None:
+    adapter = KiloAdapter()
+    assert (
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
+        .files[0]
+        .target.endswith("/.local/share/kilo/auth.json")
+    )
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["KILO_API_KEY"]
+    assert adapter.capabilities().supported_auth_modes == (
+        AuthMode.SUBSCRIPTION,
+        AuthMode.API_KEY,
+    )
+
+
+def test_cursor_is_api_key_only() -> None:
+    adapter = CursorAdapter()
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["CURSOR_API_KEY"]
+    assert adapter.capabilities().supported_auth_modes == (AuthMode.API_KEY,)
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
 
 
 def test_amp_auth_is_api_key_only() -> None:
@@ -245,12 +337,166 @@ def test_amp_rejects_custom_endpoints(tmp_path: Path) -> None:
         AmpAdapter().endpoint_auth(endpoint)
 
 
+def test_copilot_command(tmp_path: Path) -> None:
+    cmd = CopilotAdapter().build_command(
+        task(tmp_path, model="gpt-6.2-sol", reasoning_effort="high")
+    )
+    assert cmd[0] == "copilot"
+    assert cmd[cmd.index("--output-format") + 1] == "json"
+    assert "--allow-all" in cmd
+    assert "--no-ask-user" in cmd
+    assert "--no-auto-update" in cmd
+    assert "--disable-builtin-mcps" in cmd
+    assert cmd[cmd.index("--usage-output-file") + 1].startswith("/tmp/aicsbench-copilot-")
+    assert cmd[cmd.index("--model") + 1] == "gpt-6.2-sol"
+    assert cmd[cmd.index("--reasoning-effort") + 1] == "high"
+    assert cmd[-2:] == ["-p", "Build the API"]
+
+
+def test_copilot_api_key_mode_needs_an_endpoint(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="BYOK"):
+        CopilotAdapter().build_command(task(tmp_path, auth_mode=AuthMode.API_KEY))
+
+
+def test_copilot_endpoint_requires_a_model(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        CopilotAdapter().build_command(
+            task(tmp_path, endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+        )
+
+
+def test_copilot_endpoint_env_and_auth(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+    )
+    adapter = CopilotAdapter()
+    task_with_endpoint = task(
+        tmp_path,
+        model="deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert adapter.endpoint_env(task_with_endpoint) == {
+        "COPILOT_OFFLINE": "true",
+        "COPILOT_PROVIDER_BASE_URL": "https://gateway.example.com/v1",
+        "COPILOT_PROVIDER_TYPE": "openai",
+        "COPILOT_PROVIDER_WIRE_API": "completions",
+        "COPILOT_PROVIDER_API_KEY_COMMAND": "printenv COMMAND_CODE_API_KEY",
+        "COPILOT_MODEL": "deepseek-v4.1-flash",
+    }
+    auth = adapter.endpoint_auth(endpoint)
+    assert auth.env == ["COMMAND_CODE_API_KEY"]
+    assert auth.env_from == {}
+
+
+def test_kilo_command(tmp_path: Path) -> None:
+    cmd = KiloAdapter().build_command(
+        task(tmp_path, model="commandcode/deepseek-v4.1-flash", reasoning_effort="high")
+    )
+    assert cmd[:6] == ["kilo", "run", "--format", "json", "--auto", "--pure"]
+    assert cmd[cmd.index("--model") + 1] == "commandcode/deepseek-v4.1-flash"
+    assert cmd[cmd.index("--variant") + 1] == "high"
+    assert cmd[-2:] == ["--", "Build the API"]
+
+
+def test_kilo_endpoint_command_and_config(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+    )
+    adapter = KiloAdapter()
+    task_with_endpoint = task(
+        tmp_path,
+        model="commandcode/deepseek-v4.1-flash",
+        reasoning_effort="high",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    cmd = adapter.build_command(task_with_endpoint)
+    assert cmd[cmd.index("--model") + 1] == "bench/deepseek-v4.1-flash"
+    env = adapter.endpoint_env(task_with_endpoint)
+    config = json.loads(env["KILO_CONFIG_CONTENT"])
+    entry = config["provider"]["bench"]
+    assert entry["npm"] == "@ai-sdk/openai-compatible"
+    assert entry["options"]["baseURL"] == "https://gateway.example.com/v1"
+    assert entry["options"]["apiKey"] == "{env:COMMAND_CODE_API_KEY}"
+    model = entry["models"]["deepseek-v4.1-flash"]
+    assert model["reasoning"] is True and model["tool_call"] is True
+    assert model["variants"]["high"] == {"reasoningEffort": "high"}
+    assert adapter.endpoint_auth(endpoint).env == ["COMMAND_CODE_API_KEY"]
+
+
+def test_kilo_rejects_a_foreign_provider_model(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="commandcode/<model>"):
+        KiloAdapter().build_command(
+            task(
+                tmp_path,
+                model="openai/gpt-6-luna",
+                endpoint=endpoint,
+                auth_mode=AuthMode.API_KEY,
+            )
+        )
+
+
+def test_kilo_rejects_an_undeclared_reasoning_effort(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="reasoning efforts"):
+        KiloAdapter().build_command(
+            task(
+                tmp_path,
+                model="commandcode/deepseek-v4.1-flash",
+                reasoning_effort="bogus",
+                endpoint=endpoint,
+                auth_mode=AuthMode.API_KEY,
+            )
+        )
+
+
+def test_cursor_command(tmp_path: Path) -> None:
+    cmd = CursorAdapter().build_command(task(tmp_path, model="composer-2.5"))
+    assert cmd[:3] == ["agent", "--print", "--output-format"]
+    assert cmd[cmd.index("--output-format") + 1] == "stream-json"
+    assert "--force" in cmd and "--trust" in cmd
+    assert cmd[cmd.index("--sandbox") + 1] == "disabled"
+    assert cmd[cmd.index("--workspace") + 1] == "/workspace"
+    assert cmd[cmd.index("--model") + 1] == "composer-2.5"
+    assert cmd[-2:] == ["--", "Build the API"]
+
+
+def test_cursor_rejects_custom_endpoints_and_reasoning_effort(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="custom model endpoints"):
+        CursorAdapter().build_command(
+            task(tmp_path, model="composer-2.5", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+        )
+    with pytest.raises(ConfigurationError, match="parameterized"):
+        CursorAdapter().build_command(task(tmp_path, reasoning_effort="high"))
+    with pytest.raises(ConfigurationError, match="custom model endpoints"):
+        CursorAdapter().endpoint_auth(endpoint)
+
+
 def test_defaults_omit_model_and_effort(tmp_path: Path) -> None:
     for adapter in (
         AgyAdapter(),
         AmpAdapter(),
         ClaudeCodeAdapter(),
         CodexAdapter(),
+        CopilotAdapter(),
+        CursorAdapter(),
+        KiloAdapter(),
         OpenCodeAdapter(),
     ):
         cmd = adapter.build_command(task(tmp_path))
@@ -371,6 +617,119 @@ def test_commandcode_error_retains_only_nonzero_usage(
     result = CommandCodeAdapter().run(task(tmp_path), runner)
     assert result.stopped_by_rate_limit
     assert result.usage.tokens.total_tokens.value == expected
+
+
+def test_copilot_success(tmp_path: Path) -> None:
+    runner = UsageFileRunner(
+        (SAMPLES / "copilot_success.jsonl").read_text(),
+        (SAMPLES / "copilot_usage.json").read_text(),
+    )
+    result = CopilotAdapter().run(task(tmp_path, model="mock-model"), runner)
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # Copilot's inputTokens includes cache reads and writes.
+    assert tokens.input_tokens.value == 11
+    assert tokens.cached_input_tokens.value == 3
+    assert tokens.output_tokens.value == 7
+    assert not tokens.reasoning_tokens.is_available
+    assert tokens.total_tokens.value == 11 + 7
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 1
+    assert result.reported_model.value == "mock-model"
+    assert result.raw["final_message"] == "Implemented the API."
+    assert result.raw["result"]["exitCode"] == 0
+    assert result.raw["usage_file"]["modelMetrics"]["mock-model"]["usage"]["inputTokens"] == 11
+    assert result.command[-1] == "<prompt>"
+    assert runner.calls[0]["workdir"] == "/workspace"
+    assert any(call["command"][0] == "cat" for call in runner.calls)
+
+
+def test_copilot_rate_limit(tmp_path: Path) -> None:
+    result, _ = run(CopilotAdapter(), tmp_path, "copilot_rate_limit.jsonl", exit_code=1)
+    assert result.stopped_by_rate_limit
+    assert result.error and "rate limit" in result.error.lower()
+    assert result.rate_limit_events[0].message.startswith("You have exceeded your rate limit")
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_copilot_failed_run_does_not_report_zero_usage(tmp_path: Path) -> None:
+    usage = json.dumps(
+        {
+            "modelMetrics": {
+                "m": {
+                    "requests": {"count": 0, "cost": 0},
+                    "usage": {
+                        "inputTokens": 0,
+                        "outputTokens": 0,
+                        "cacheReadTokens": 0,
+                        "cacheWriteTokens": 0,
+                        "reasoningTokens": 0,
+                    },
+                }
+            }
+        }
+    )
+    runner = UsageFileRunner(
+        '{"type":"result","sessionId":"s","exitCode":1,"usage":{}}\n', usage, exit_code=1
+    )
+    result = CopilotAdapter().run(task(tmp_path), runner)
+    assert not result.succeeded
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.cached_input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+
+
+def test_kilo_success(tmp_path: Path) -> None:
+    result, runner = run(KiloAdapter(), tmp_path, "kilo_success.jsonl")
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # Kilo counts cache reads outside input; the adapter adds them back.
+    assert tokens.input_tokens.value == 8 + 3
+    assert tokens.cached_input_tokens.value == 3
+    assert tokens.output_tokens.value == 7
+    assert tokens.reasoning_tokens.value == 2
+    assert tokens.total_tokens.value == (8 + 3) + 7
+    assert result.usage.cost.value == pytest.approx(0.015)
+    assert result.usage.turns.value == 1
+    assert not result.reported_model.is_available
+    assert result.raw["final_message"] == "Implemented the API."
+    assert result.command[-1] == "<prompt>"
+    assert runner.calls[0]["workdir"] == "/workspace"
+
+
+def test_kilo_rate_limit(tmp_path: Path) -> None:
+    result, _ = run(KiloAdapter(), tmp_path, "kilo_rate_limit.jsonl", exit_code=1)
+    assert result.stopped_by_rate_limit
+    assert "HTTP 429" in result.rate_limit_events[0].message
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_cursor_success(tmp_path: Path) -> None:
+    result, runner = run(CursorAdapter(), tmp_path, "cursor_success.jsonl")
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    assert tokens.input_tokens.value == 100
+    assert tokens.cached_input_tokens.value == 40
+    assert tokens.output_tokens.value == 20
+    assert tokens.reasoning_tokens.value == 5
+    assert tokens.total_tokens.value == 100 + 20
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 1
+    assert result.reported_model.value == "Composer 2.5"
+    assert result.raw["final_message"] == "Implemented the API."
+    assert result.command[-1] == "<prompt>"
+    assert runner.calls[0]["workdir"] == "/workspace"
+
+
+def test_cursor_rate_limit(tmp_path: Path) -> None:
+    result, _ = run(CursorAdapter(), tmp_path, "cursor_rate_limit.jsonl", exit_code=1)
+    assert result.stopped_by_rate_limit
+    assert result.error == "Usage limit reached"
+    assert not result.usage.tokens.input_tokens.is_available
 
 
 def test_agy_success(tmp_path: Path) -> None:
@@ -578,6 +937,9 @@ def test_garbage_output_is_unavailable_not_zero(tmp_path: Path) -> None:
         AmpAdapter(),
         ClaudeCodeAdapter(),
         CodexAdapter(),
+        CopilotAdapter(),
+        CursorAdapter(),
+        KiloAdapter(),
         OpenCodeAdapter(),
     ):
         runner = StubRunner("segmentation fault\n", exit_code=139)
@@ -602,11 +964,20 @@ def test_limit_text_in_stderr_is_detected(tmp_path: Path) -> None:
         ("1.19.5\n", "1.19.5"),
         ("1.5.14\n", "1.5.14"),
         ("0.0.1795276835-g0feb0c\n", "0.0.1795276835-g0feb0c"),
+        ("7.8.40\n", "7.8.40"),
+        ("2026.12.04-3564be9\n", "2026.12.04-3564be9"),
     ],
 )
 def test_version_parsing(output: str, version: str) -> None:
     runner = StubRunner(output)
     assert ClaudeCodeAdapter().get_version(runner) == version
+
+
+def test_copilot_version_parsing_drops_the_sentence_period() -> None:
+    runner = StubRunner("GitHub Copilot CLI 1.0.121.\nRun 'copilot update' to check for updates.\n")
+    assert CopilotAdapter().get_version(runner) == "1.0.121"
+    avail = CopilotAdapter().check_availability(runner)
+    assert avail.installed and avail.version == "1.0.121" and avail.message is None
 
 
 def test_availability_flags_version_drift() -> None:

@@ -728,7 +728,8 @@ def compare(
         typer.Option(
             "--by",
             help="Comma-separated dimensions, e.g. stack or stack,model. "
-            "Harness is the agent CLI (e.g. claude, codex, commandcode, opencode, amp).",
+            "Harness is the agent CLI (e.g. claude, codex, commandcode, opencode, "
+            "kilo, amp, copilot, cursor).",
         ),
     ] = "stack",
     run_id: Annotated[Optional[str], typer.Option("--run")] = None,

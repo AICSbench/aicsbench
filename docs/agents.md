@@ -4,12 +4,13 @@ Each adapter installs a **pinned** CLI version into the agent image layer (on
 the platform's pinned Node.js where the CLI needs it) and runs it once per
 trial, non-interactively, in the workspace. Flags and output formats below were
 checked against the official docs and against the pinned CLI itself (`--help`
-and its output) on 2026-11-13 (Amp on 2026-11-21, `agy` on 2026-11-22). Bumping
-a version means re-checking this page.
+and its output) on 2026-11-13 (Amp on 2026-11-21, `agy` on 2026-11-22; GitHub
+Copilot CLI, Kilo CLI and Cursor CLI on 2026-12-05). Bumping a version means
+re-checking this page.
 
 In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
-`agy`, `opencode`, `amp`) is the **harness**, and its pinned CLI version is the
-**harness version**.
+`agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`) is the **harness**, and
+its pinned CLI version is the **harness version**.
 
 | | Claude Code | Codex CLI | OpenCode | Amp |
 | --- | --- | --- | --- | --- |
@@ -20,6 +21,16 @@ In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 | Reasoning effort | `--effort low\|medium\|high\|xhigh\|max` | `--config model_reasoning_effort="<level>"` | `--variant <variant>` (provider-specific) | `--effort <level>` |
 | Output | one JSON result object | JSONL events | JSONL events | JSONL events |
 | Updates off | `DISABLE_AUTOUPDATER`, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | pinned install | `OPENCODE_DISABLE_AUTOUPDATE` | `AMP_SKIP_UPDATE_CHECK` |
+
+| | GitHub Copilot CLI | Kilo CLI | Cursor CLI |
+| --- | --- | --- | --- |
+| Adapter name | `copilot` | `kilo` | `cursor` |
+| Pinned version | `@github/copilot@1.0.121` | `@kilocode/cli@7.8.40` | Cursor CLI `2026.12.04-3564be9` (pinned download URL) |
+| Command | `copilot -p <prompt> --output-format json --allow-all --no-ask-user --no-auto-update --disable-builtin-mcps --usage-output-file <file>` | `kilo run --format json --auto --pure` | `agent --print --output-format stream-json --force --trust --sandbox disabled --workspace <workdir>` |
+| Model | `--model <id>` | `--model <provider>/<model>` (required form) | `--model <id>` |
+| Reasoning effort | `--reasoning-effort <level>` | `--variant <variant>` (provider-specific) | parameterized `--model` only (for example `model[effort=high]`) |
+| Output | JSONL events plus a JSON usage file | JSONL events | JSONL events |
+| Updates off | `COPILOT_AUTO_UPDATE=false`, `--no-auto-update` | `KILO_DISABLE_AUTOUPDATE` | pinned install; no update call |
 
 Permission prompts are turned off in every CLI: the trial container is the
 execution boundary and the agent runs as a non-root user. It shares a per-trial
@@ -36,12 +47,22 @@ network with its services and can make outbound HTTPS requests.
 | Model actually used | yes, from `modelUsage` (main model; helpers listed in the note) | **unavailable** | **unavailable** | **unavailable**: a mode routes across models, and the init message only echoes the requested mode or model |
 | Usage / rate limits | result text such as "Usage limit reached" | `error` / `turn.failed` such as "You've hit your usage limit" | `error` events, HTTP 429 | result errors such as "Out of credits" or "Rate limit exceeded" |
 
+| Metric | GitHub Copilot CLI | Kilo CLI | Cursor CLI |
+| --- | --- | --- | --- |
+| Input / cached / output tokens | yes, from the usage file | yes, summed over model steps | yes, from `usage` events in the pinned stream |
+| Reasoning tokens | yes (`reasoningTokens`) | yes | yes (`reasoningTokens`) |
+| Cost | **unavailable**: the CLI reports AI credits (nano-AIU), not USD | yes, summed over steps | **unavailable** |
+| Turns | model calls (`requests.count`) | model steps | model calls |
+| Model actually used | yes when the usage file names one model; subagents are listed in the note | **unavailable** | selected model from the `system`/`init` event |
+| Usage / rate limits | `session.error` / `result` / stderr | `error` events, HTTP 429 | stderr and `result` errors |
+
 Notes:
 
 - **Tokens are normalised** to "all input tokens, of which cached". Anthropic,
-  Amp and OpenCode count cache reads and writes outside `input_tokens`, so the
-  adapters add them back; Codex already includes cached tokens. Counts are
-  still only comparable within one `accounting_scheme`.
+  Amp, OpenCode and Kilo count cache reads and writes outside `input_tokens`, so
+  the adapters add them back; Codex, Copilot and Cursor already include cached
+  tokens in their input count. Counts are still only comparable within one
+  `accounting_scheme`.
 - **Cost under a subscription** is always recorded as unavailable by the
   orchestrator; a figure the CLI prints anyway is kept separately.
 - Anything an agent does not report is **unavailable**, never zero.
@@ -148,14 +169,133 @@ added to the total. Counts are recorded under the `gemini` accounting scheme.
 A failed run before inference reports a zeroed usage object; the adapter
 records that as unavailable, not as zero usage.
 
+## GitHub Copilot CLI
+
+Select `copilot` (or `copilot:<model>` to pin the requested model). The trial
+image installs `@github/copilot@1.0.121` and runs it headlessly with
+`--output-format json`, `--allow-all`, `--no-ask-user`,
+`--disable-builtin-mcps` and `--usage-output-file`. `--allow-all` is the
+documented unattended permission mode; the trial container is the isolation
+boundary. `--no-auto-update` and `COPILOT_AUTO_UPDATE=false` keep the pinned
+build in place.
+
+Direct runs use a GitHub token with Copilot access. The adapter's default is
+`COPILOT_GITHUB_TOKEN` (a fine-grained PAT with the "Copilot Requests"
+permission); `GH_TOKEN` and `GITHUB_TOKEN` are also accepted by the CLI, so
+override the selection's `auth.env` if you use one of those names. The
+interactive `copilot login` store is not copied into the trial.
+
+**Custom endpoint (BYOK).** Set `auth_mode: api_key`, give the selection an
+`endpoint`, and set an explicit model. The adapter sets `COPILOT_OFFLINE=true`,
+`COPILOT_PROVIDER_BASE_URL`, `COPILOT_PROVIDER_TYPE=openai`,
+`COPILOT_PROVIDER_WIRE_API=completions` and `COPILOT_MODEL`; the key reaches the
+CLI through Copilot's documented `COPILOT_PROVIDER_API_KEY_COMMAND` hook, which
+prints the named environment variable; the key is never written to argv or a
+config file. Offline mode is required: without it the CLI resolves GitHub
+credentials before the BYOK provider. It also disables
+Copilot's web tools and GitHub MCP server, so endpoint runs measure the
+built-in coding tools only. See `examples/gateway-copilot-kilo.yaml`.
+
+The adapter reads token counts from the usage file: input includes cache reads
+and writes, cached input is `cacheReadTokens`, and reasoning tokens are
+reported separately without being added to output. Cost is **unavailable**
+because Copilot reports AI credits (nano-AIU), not USD; the raw usage file is
+kept in `raw`. Turns are model calls (`requests.count`). The reported model is
+the usage file's model when exactly one ran; a main agent plus subagents leaves
+it unavailable with the model list in the note. `session.error`,
+`model.call_failure`, the terminal `result` and stderr feed limit detection.
+
+## Kilo CLI
+
+Select `kilo` (or `kilo:<provider>/<model>`). The trial image installs
+`@kilocode/cli@7.8.40` and runs `kilo run --format json --auto --pure`.
+`--auto` approves tools the benchmark setup does not deny; `--pure` disables
+external plugins. The image sets `KILO_DISABLE_AUTOUPDATE=1` and
+`KILO_DISABLE_PROJECT_CONFIG=1`, so a workspace `kilo.json`/`.kilo` config
+cannot change the provider or permissions.
+
+Subscription runs use `~/.local/share/kilo/auth.json` after `kilo auth login`.
+API-key runs use `KILO_API_KEY` for Kilo Gateway.
+
+**Custom endpoint.** Kilo accepts an OpenAI-compatible provider in
+`KILO_CONFIG_CONTENT`, merged after file-based config and trusted for
+`{env:...}` substitution. The adapter registers an internal `bench` provider
+with `@ai-sdk/openai-compatible`, `options.baseURL`, and
+`options.apiKey: "{env:<api_key_env>}"`; the key's variable name, never its
+value, is in the config. Models are declared with `reasoning` and `tool_call`,
+and `--variant` selects a declared reasoning level (`minimal`, `low`, `medium`,
+`high`, `max`). The command's model prefix is rewritten from
+`<endpoint.provider>/<model>` to `bench/<model>`; the recorded comparison label
+stays the endpoint's provider. See `examples/gateway-copilot-kilo.yaml`.
+
+Kilo reports input, output, reasoning and cache tokens per model step in
+`step_finish`; the adapter normalises cache reads/writes back into input, like
+OpenCode. Cost is summed from `step_finish` when reported. Turns are model
+steps. Kilo does not report which model answered, so that metric is
+unavailable. Errors (including HTTP 429) are read from `error` events and the
+stderr fallback.
+
+## Cursor CLI
+
+Select `cursor` (or `cursor:<model>`). The trial image installs the pinned
+Cursor CLI **2026.12.04-3564be9** from Cursor's published Linux package for
+x86_64 and ARM64, outside the agent user's home, and runs
+`agent --print --output-format stream-json --force --trust --sandbox disabled
+--workspace <workdir>`. `--force` and `--trust` make print mode unattended; the
+trial container is the isolation boundary, so the CLI's own sandbox is
+disabled. The image build runs `agent --version` to confirm the pinned build.
+
+Auth is Cursor's official API-key path: set `CURSOR_API_KEY` (create one in
+Cursor Dashboard → API Keys) and run with `auth_mode: api_key`.
+Subscription/interactive login is rejected at preflight because the
+`agent login` credential store is not documented for unattended containers;
+the adapter does not copy an undocumented file. See
+`examples/cursor-api-key.yaml`.
+
+**Custom endpoints are not supported.** Cursor CLI speaks Cursor's native agent
+protocol; `--endpoint` changes Cursor's own backend, not an OpenAI-compatible
+model gateway, and `CURSOR_API_KEY` must be a Cursor key. Do not compare a
+Cursor run with a Command Code gateway run as if one API key configured both:
+it did not. Reasoning effort is expressed in the model ID (for example
+`composer-2.5[effort=high]`); a separate `reasoning_effort` is rejected.
+
+The pinned build emits `usage`/`model_call` events in `stream-json` (not listed
+on the output-format page at the time of checking); the adapter sums input,
+cached, output and reasoning tokens when present and leaves them unavailable
+otherwise. Cost is unavailable. Turns are model calls. The selected model is
+taken from the `system`/`init` event.
+
 ## Not yet supported
 
 - MCP servers (`best_ecosystem` tooling). Claude Code runs with
   `--strict-mcp-config`, so no MCP server is loaded in any mode yet. `agy`
-  denies all MCP tools with `mcp(*)`.
+  denies all MCP tools with `mcp(*)`. Copilot disables its built-in MCP
+  servers, Kilo runs with `--pure`, and Cursor's standard setup passes no MCP
+  configuration; none of the new adapters configures an MCP server.
+- Copilot's BYOK path runs in offline mode, which disables its web tools and
+  GitHub MCP server. Direct Copilot runs use a GitHub token; the interactive
+  `copilot login` store is not copied into a trial.
+- Kilo ignores project config (`KILO_DISABLE_PROJECT_CONFIG=1`) and external
+  plugins (`--pure`) so the measured harness is the pinned one.
+- Cursor custom endpoints and subscription auth: Cursor CLI speaks its native
+  agent protocol, and the interactive login store is not documented for
+  unattended containers. The adapter is API-key only and rejects endpoints; it
+  makes no one-key parity claim with the gateway harnesses.
 - Antigravity subscription/account auth: blocked because a fresh trial
   container has no supported headless credential path (see above). Custom
   endpoints and remote agents are also out of scope; this adapter is API-key
   only.
 - Checking credentials before a trial: it would cost a model call, so a bad
   credential shows up as an `agent_error` on the first trial.
+
+## Verification note
+
+The Copilot BYOK and Kilo custom-provider paths were exercised end to end
+against a local OpenAI-compatible mock endpoint, not a real Command Code
+account. Copilot's direct GitHub-token path and Kilo's subscription login were
+not run because those credentials were unavailable. Cursor's success path needs
+a Cursor API key and was not run live here; its command/auth error path and
+stream parser were checked against the pinned CLI and its documented formats.
+Docker image builds were not run in the development environment, so the
+image-layer install recipes were checked by installing the same pinned packages
+on the host.

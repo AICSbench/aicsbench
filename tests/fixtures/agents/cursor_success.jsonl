@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","apiKeySource":"env","cwd":"/workspace","session_id":"sess-cursor","model":"Composer 2.5","permissionMode":"default"}
+{"type":"user","message":{"role":"user","content":[{"type":"text","text":"Build the API"}]},"session_id":"sess-cursor"}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Implemented the API."}]},"session_id":"sess-cursor"}
+{"type":"usage","subtype":"model_call","model_call_id":"call-1","usage":{"inputTokens":100,"outputTokens":20,"cacheReadTokens":40,"cacheWriteTokens":0,"reasoningTokens":5},"session_id":"sess-cursor","timestamp_ms":1796447000000}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1234,"duration_api_ms":1234,"result":"Implemented the API.","session_id":"sess-cursor"}

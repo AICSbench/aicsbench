@@ -10,10 +10,16 @@ from pydantic import BaseModel, ConfigDict, Field
 from aicsbench.models.enums import AuthMode, ComparisonDimension, ToolingMode, TrialStatus
 from aicsbench.models.metrics import Metric, TrialMetrics
 
-_PROVIDER_MODEL_HARNESSES = frozenset({"amp", "opencode"})
+_PROVIDER_MODEL_HARNESSES = frozenset({"amp", "kilo", "opencode"})
 """Harnesses whose model IDs are ``provider/model``; their labels drop the provider."""
 
-_HARNESS_PROVIDERS = {"agy": "google", "claude": "anthropic", "codex": "openai"}
+_HARNESS_PROVIDERS = {
+    "agy": "google",
+    "claude": "anthropic",
+    "codex": "openai",
+    "copilot": "github",
+    "cursor": "cursor",
+}
 """The provider a harness uses directly; a configured endpoint overrides it (task 9)."""
 
 
@@ -54,10 +60,11 @@ class AgentRecord(BaseModel):
     def default_provider(name: str, model: str | None) -> str | None:
         """The provider a direct run used: the harness's vendor, or the model's prefix.
 
-        OpenCode's and Amp's model IDs are ``provider/model``, so their provider
-        comes from the prefix. An Amp mode (``low``, ``medium``, ``high``,
-        ``ultra``) is a routed configuration, not a model, so its provider is
-        Amp's router. None when it cannot be told (e.g. OpenCode without a model).
+        Kilo, OpenCode and Amp model IDs are ``provider/model``, so their
+        provider comes from the prefix. An Amp mode (``low``, ``medium``,
+        ``high``, ``ultra``) is a routed configuration, not a model, so its
+        provider is Amp's router. None when it cannot be told (e.g. Kilo or
+        OpenCode without a model).
         """
         if name in _HARNESS_PROVIDERS:
             return _HARNESS_PROVIDERS[name]
@@ -77,10 +84,10 @@ class AgentRecord(BaseModel):
     def model_key(self) -> str:
         """The model label without a harness-specific provider prefix, lower case.
 
-        OpenCode reports ``provider/model``; Codex and Claude Code report the model
-        name itself. Stripping the provider only for harnesses that use that form
-        lets one model compare across harnesses. Gateway IDs on other harnesses
-        keep their prefix (task 9).
+        Kilo and OpenCode report ``provider/model``; Codex and Claude Code
+        report the model name itself. Stripping the provider only for harnesses
+        that use that form lets one model compare across harnesses. Gateway IDs
+        on other harnesses keep their prefix (task 9).
         """
         label = self.model_label.lower()
         if self.name in _PROVIDER_MODEL_HARNESSES:

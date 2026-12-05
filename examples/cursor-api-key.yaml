@@ -1,0 +1,28 @@
+# Cursor CLI with Cursor's official API-key authentication.
+#
+# Cursor CLI does not document an OpenAI-compatible gateway for its native
+# agent protocol, so this harness cannot share the Command Code gateway key
+# used by the Copilot and Kilo examples. It uses Cursor's own model catalog and
+# a Cursor user API key:
+#
+#   export CURSOR_API_KEY=...
+#   agent models                       # list the model IDs your account can use
+#   aicsbench run --config examples/cursor-api-key.yaml --dry-run
+#   aicsbench run --config examples/cursor-api-key.yaml
+#
+# Cursor expresses reasoning effort inside the model ID, for example
+# 'composer-2.5[effort=high]'. A separate reasoning_effort is rejected rather
+# than silently ignored.
+task: url-shortener-api
+agents:
+  - agent: cursor
+    model: composer-2.5
+stacks: [fastapi]
+trials: 1   # raise for a real experiment
+auth_mode: api_key
+tooling:
+  mode: standard
+randomize_order: true
+seed: 42
+labels:
+  purpose: cursor-api-key-smoke
