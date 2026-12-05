@@ -16,6 +16,8 @@ from typer.testing import CliRunner
 from aicsbench.agents import AgentRegistry, AgentTask
 from aicsbench.agents.claude_code import ClaudeCodeAdapter
 from aicsbench.agents.codex import CodexAdapter
+from aicsbench.agents.copilot import CopilotAdapter
+from aicsbench.agents.kilo import KILO_CONFIG_CONTENT, KiloAdapter
 from aicsbench.agents.opencode import (
     OPENCODE_CONFIG_CONTENT,
     OPENCODE_PROVIDER_ID,
@@ -318,11 +320,30 @@ def test_opencode_endpoint_model_must_name_the_endpoint_provider() -> None:
         )
 
 
-def test_non_opencode_endpoint_selections_keep_their_own_model_form() -> None:
-    # Only OpenCode's model form is 'provider/model': the other harnesses may
-    # run their default or a bare model ID through the gateway.
+def test_kilo_endpoint_selection_requires_a_model() -> None:
+    with pytest.raises(ValueError, match="needs a model in the form 'openrouter/<model>'"):
+        AgentSelection.model_validate({"agent": "kilo", "endpoint": endpoint_payload()})
+
+
+def test_kilo_endpoint_model_must_name_the_endpoint_provider() -> None:
+    with pytest.raises(ValueError, match="'openai'"):
+        AgentSelection.model_validate(
+            {"agent": "kilo", "model": "openai/gpt-6-luna", "endpoint": endpoint_payload()}
+        )
+
+
+def test_copilot_endpoint_selection_requires_a_model() -> None:
+    with pytest.raises(ValueError, match="needs an explicit model"):
+        AgentSelection.model_validate({"agent": "copilot", "endpoint": endpoint_payload()})
+
+
+def test_endpoint_model_form_is_required_only_for_provider_model_harnesses() -> None:
+    # Only Kilo and OpenCode use 'provider/model': the other harnesses may run
+    # their default or a bare model ID through the gateway.
     assert AgentSelection.model_validate({"agent": "claude", "endpoint": endpoint_payload()})
     assert AgentSelection.model_validate(selection("codex", "gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("copilot", "gpt-6-luna"))
+    assert AgentSelection.model_validate({"agent": "cursor", "model": "composer-2.5"})
 
 
 def test_opencode_provider_config_rejects_a_foreign_provider_model(tmp_path: Path) -> None:
@@ -350,8 +371,8 @@ def test_claude_endpoint_mapping() -> None:
     assert auth.env_from == {"ANTHROPIC_AUTH_TOKEN": KEY_ENV}
 
 
-def test_codex_and_opencode_endpoint_auth_pass_the_variable_by_name() -> None:
-    for adapter in (CodexAdapter(), OpenCodeAdapter()):
+def test_codex_opencode_kilo_and_copilot_endpoint_auth_pass_the_variable_by_name() -> None:
+    for adapter in (CodexAdapter(), OpenCodeAdapter(), KiloAdapter(), CopilotAdapter()):
         auth = adapter.endpoint_auth(ENDPOINT)
         assert auth.env == [KEY_ENV]
         assert auth.env_from == {}
@@ -521,6 +542,87 @@ def test_opencode_endpoint_rejects_undeclared_reasoning_efforts(effort: str) -> 
         adapter.provider_config(task)
 
 
+def test_kilo_provider_config() -> None:
+    adapter = KiloAdapter()
+    task = adapter_task(
+        Path("/tmp"),
+        model="openrouter/openai/gpt-6-luna",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+    )
+    config = adapter.provider_config(task)
+    entry = config["provider"]["bench"]
+    assert entry["npm"] == "@ai-sdk/openai-compatible"
+    assert entry["options"]["baseURL"] == "https://openrouter.ai/api/v1"
+    assert entry["options"]["apiKey"] == f"{{env:{KEY_ENV}}}"
+    model = entry["models"]["openai/gpt-6-luna"]
+    assert model["reasoning"] is True and model["tool_call"] is True
+    assert model["variants"]["high"] == {"reasoningEffort": "high"}
+
+
+def test_kilo_endpoint_run_carries_the_provider_config_inline(tmp_path: Path) -> None:
+    runner = RecordingRunner(stdout='{"type": "step_finish"}')
+    task = adapter_task(
+        Path("/tmp"),
+        model="openrouter/openai/gpt-6-luna",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+        log_dir=tmp_path,
+    )
+    KiloAdapter().run(task, runner)
+    agent = next(call for call in runner.calls if call["command"][0] == "kilo")
+    assert "--model bench/openai/gpt-6-luna" in " ".join(agent["command"])
+    config = json.loads(agent["env"][KILO_CONFIG_CONTENT])
+    assert config["provider"]["bench"]["options"]["baseURL"] == ENDPOINT.base_url
+    assert MARKER not in agent["env"][KILO_CONFIG_CONTENT]
+
+
+def test_copilot_endpoint_mapping() -> None:
+    adapter = CopilotAdapter()
+    task = adapter_task(
+        Path("/tmp"),
+        model="deepseek-v4.1-flash",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert adapter.endpoint_env(task) == {
+        "COPILOT_OFFLINE": "true",
+        "COPILOT_PROVIDER_BASE_URL": "https://openrouter.ai/api/v1",
+        "COPILOT_PROVIDER_TYPE": "openai",
+        "COPILOT_PROVIDER_WIRE_API": "completions",
+        "COPILOT_PROVIDER_API_KEY_COMMAND": f"printenv {KEY_ENV}",
+        "COPILOT_MODEL": "deepseek-v4.1-flash",
+    }
+
+
+@pytest.mark.parametrize("effort", ["minimal", "low", "medium", "high", "max"])
+def test_kilo_endpoint_accepts_declared_reasoning_efforts(effort: str) -> None:
+    adapter = KiloAdapter()
+    task = adapter_task(
+        Path("/tmp"),
+        model="openrouter/openai/gpt-6-luna",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+        reasoning_effort=effort,
+    )
+    config = adapter.provider_config(task)
+    assert effort in config["provider"]["bench"]["models"]["openai/gpt-6-luna"]["variants"]
+
+
+@pytest.mark.parametrize("effort", ["xhigh", "bogus"])
+def test_kilo_endpoint_rejects_undeclared_reasoning_efforts(effort: str) -> None:
+    adapter = KiloAdapter()
+    task = adapter_task(
+        Path("/tmp"),
+        model="openrouter/openai/gpt-6-luna",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+        reasoning_effort=effort,
+    )
+    with pytest.raises(ConfigurationError, match=effort):
+        adapter.provider_config(task)
+
+
 class RecordingRunner:
     """A CommandRunner that records every call and writes the log files."""
 
@@ -573,6 +675,15 @@ class RecordingRunner:
             ],
         ),
         (OpenCodeAdapter, ["baseURL", f"{{env:{KEY_ENV}}}"]),
+        (
+            CopilotAdapter,
+            [
+                "COPILOT_PROVIDER_BASE_URL",
+                "COPILOT_PROVIDER_API_KEY_COMMAND",
+                KEY_ENV,
+            ],
+        ),
+        (KiloAdapter, ["baseURL", f"{{env:{KEY_ENV}}}"]),
     ],
 )
 def test_endpoint_key_value_never_leaks(
@@ -1178,8 +1289,12 @@ def test_validator_rejects_a_private_gateway_host(catalog: Any, tmp_path: Path) 
 def test_default_provider_of_direct_runs() -> None:
     assert AgentRecord.default_provider("claude", None) == "anthropic"
     assert AgentRecord.default_provider("codex", None) == "openai"
+    assert AgentRecord.default_provider("copilot", None) == "github"
+    assert AgentRecord.default_provider("cursor", None) == "cursor"
     assert AgentRecord.default_provider("opencode", "openai/gpt-6-luna") == "openai"
     assert AgentRecord.default_provider("opencode", None) is None
+    assert AgentRecord.default_provider("kilo", "commandcode/deepseek-v4.1-flash") == "commandcode"
+    assert AgentRecord.default_provider("kilo", None) is None
     assert AgentRecord.default_provider("amp", "zhipuai/glm-5.3-flash") == "zhipuai"
     # A built-in mode is a routed configuration, not a model: Amp is the provider.
     assert AgentRecord.default_provider("amp", "high") == "amp"

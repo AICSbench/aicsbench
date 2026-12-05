@@ -195,24 +195,32 @@ class AgentSelection(StrictModel):
 
     @model_validator(mode="after")
     def _endpoint_needs_the_gateway_model(self) -> AgentSelection:
-        """OpenCode's model form is ``--model <provider>/<model>`` (required form).
+        """Kilo's and OpenCode's model form is ``--model <provider>/<model>``.
 
         With a custom endpoint the prefix must name the endpoint's provider, or
-        OpenCode selects another provider and bypasses the gateway. The other
-        harnesses keep their own model forms (Codex and Claude Code take the
-        bare model ID even through a gateway).
+        the CLI selects another provider and bypasses the gateway. Copilot's
+        BYOK mode also needs an explicit model; it takes a bare model ID. The
+        other harnesses keep their own model forms (Codex and Claude Code take
+        the bare model ID even through a gateway).
         """
-        if self.agent != "opencode" or self.endpoint is None:
+        if self.endpoint is None:
+            return self
+        if self.agent == "copilot" and not self.model:
+            raise ValueError(
+                "a copilot selection with an endpoint needs an explicit model; "
+                "Copilot's BYOK provider requires COPILOT_MODEL"
+            )
+        if self.agent not in {"kilo", "opencode"}:
             return self
         provider, separator, model = (self.model or "").partition("/")
         if not separator or not model:
             raise ValueError(
-                f"an opencode selection with an endpoint needs a model in the form "
+                f"a {self.agent} selection with an endpoint needs a model in the form "
                 f"'{self.endpoint.provider}/<model>', got {self.model!r}"
             )
         if provider != self.endpoint.provider:
             raise ValueError(
-                f"opencode model '{self.model}' selects provider '{provider}', but the "
+                f"{self.agent} model '{self.model}' selects provider '{provider}', but the "
                 f"endpoint provider is '{self.endpoint.provider}'; the model must be "
                 f"'{self.endpoint.provider}/<model>' so the run goes through the gateway"
             )

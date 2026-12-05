@@ -111,7 +111,10 @@ def test_model_key_strips_provider_only_for_provider_model_harnesses() -> None:
     assert record("codex", "openai/gpt-6-luna").model_key == "openai/gpt-6-luna"
     assert record("opencode", "openai/gpt-6-luna").model_key == "gpt-6-luna"
     assert record("opencode", "openrouter/openai/gpt-6-luna").model_key == "openai/gpt-6-luna"
+    assert record("kilo", "commandcode/deepseek-v4.1-flash").model_key == "deepseek-v4.1-flash"
     assert record("claude", "Claude-Opus-5-5").model_key == "claude-opus-5-5"
+    assert record("copilot", "deepseek-v4.1-flash").model_key == "deepseek-v4.1-flash"
+    assert record("cursor", "Composer-2.5").model_key == "composer-2.5"
     assert record("amp", "zhipuai/glm-5.3-flash").model_key == "glm-5.3-flash"
     assert record("amp", "high").model_key == "high"
 
@@ -124,6 +127,20 @@ def test_model_filter_uses_resolved_model(tmp_path: Path) -> None:
     t.agent.resolved_model = "full-model-id"
     store.save_trial(t)
     assert len(list(store.iter_trials(ResultFilter(model="full-model-id")))) == 1
+
+
+def test_model_filter_also_matches_the_requested_model(tmp_path: Path) -> None:
+    # Cursor reports a display name for a requested ID; filtering by the ID the
+    # experiment asked for must still select the trial.
+    store = JsonResultStore(tmp_path)
+    store.save_manifest(manifest("r1"))
+    t = trial("r1", "t1", "cursor", TrialStatus.PASSED)
+    t.agent.requested_model = "composer-2.5"
+    t.agent.resolved_model = "Composer 2.5"
+    store.save_trial(t)
+    assert len(list(store.iter_trials(ResultFilter(model="composer-2.5")))) == 1
+    assert len(list(store.iter_trials(ResultFilter(model="Composer 2.5")))) == 1
+    assert len(list(store.iter_trials(ResultFilter(model="other-model")))) == 0
 
 
 def test_harness_version_filter(tmp_path: Path) -> None:

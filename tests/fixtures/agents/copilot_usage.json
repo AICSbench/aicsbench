@@ -1,0 +1,49 @@
+{
+  "totalPremiumRequestCost": 0,
+  "totalUserRequests": 1,
+  "totalNanoAiu": 0,
+  "aiCreditsStatus": "unavailable",
+  "totalApiDurationMs": 7,
+  "sessionStartTime": "2026-12-05T05:01:16.122Z",
+  "codeChanges": {
+    "linesAdded": 1,
+    "linesRemoved": 0,
+    "filesModifiedCount": 1,
+    "filesModified": ["app.py"]
+  },
+  "modelMetrics": {
+    "mock-model": {
+      "requests": {"count": 1, "cost": 0},
+      "usage": {
+        "inputTokens": 11,
+        "outputTokens": 7,
+        "cacheReadTokens": 3,
+        "cacheWriteTokens": 0
+      },
+      "totalNanoAiu": 0,
+      "aiCreditsStatus": "unavailable"
+    }
+  },
+  "agentMetrics": {
+    "main": {
+      "totalApiDurationMs": 7,
+      "totalNanoAiu": 0,
+      "modelMetrics": {
+        "mock-model": {
+          "requests": {"count": 1, "cost": 0},
+          "usage": {
+            "inputTokens": 11,
+            "outputTokens": 7,
+            "cacheReadTokens": 3,
+            "cacheWriteTokens": 0
+          },
+          "totalNanoAiu": 0
+        }
+      }
+    }
+  },
+  "providerModelMetrics": [],
+  "currentModel": "mock-model",
+  "lastCallInputTokens": 11,
+  "lastCallOutputTokens": 7
+}

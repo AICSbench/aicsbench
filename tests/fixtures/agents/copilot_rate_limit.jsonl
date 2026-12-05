@@ -1,0 +1,2 @@
+{"type":"session.error","data":{"message":"You have exceeded your rate limit. Please try again later."},"id":"e1","timestamp":"2026-12-05T05:01:20.000Z","parentId":null}
+{"type":"result","timestamp":"2026-12-05T05:01:20.100Z","sessionId":"sess-copilot","exitCode":1,"usage":{"premiumRequests":0,"totalApiDurationMs":0,"sessionDurationMs":50,"codeChanges":{"linesAdded":0,"linesRemoved":0,"filesModified":[]}}}

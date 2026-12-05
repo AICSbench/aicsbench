@@ -59,20 +59,41 @@ host when the trial container is created.
 
 Each adapter supplies these through `default_auth(mode)`. They were checked
 against each CLI's official documentation and its pinned version (2026-11-13;
-Amp on 2026-11-21, `agy` on 2026-11-22). You can override any of them per agent
-in the experiment file.
+Amp on 2026-11-21, `agy` on 2026-11-22; Copilot, Kilo and Cursor on 2026-12-05).
+You can override any of them per agent in the experiment file.
 
 | Agent | Subscription | API key |
 | --- | --- | --- |
 | Claude Code | env `CLAUDE_CODE_OAUTH_TOKEN` (create with `claude setup-token`; valid one year) | env `ANTHROPIC_API_KEY` |
 | Codex CLI | file `~/.codex/auth.json` (created by `codex login`, ChatGPT plan) | env `CODEX_API_KEY` (read directly by `codex exec`) |
 | OpenCode | file `~/.local/share/opencode/auth.json` (created by `opencode auth login`) | env named by the adapter option `api_key_env`, default `ANTHROPIC_API_KEY` |
+| Kilo CLI | file `~/.local/share/kilo/auth.json` (created by `kilo auth login`) | env `KILO_API_KEY` (Kilo Gateway); an endpoint run uses the endpoint's `api_key_env` instead |
+| GitHub Copilot CLI | env `COPILOT_GITHUB_TOKEN` (fine-grained PAT with "Copilot Requests"; `GH_TOKEN`/`GITHUB_TOKEN` also work if set through an explicit `auth` override) | **requires an `endpoint`** (BYOK) with an explicit model: the endpoint's `api_key_env` supplies the key. There is no standalone `COPILOT_PROVIDER_API_KEY` mode. |
+| Cursor CLI | **not supported** (the interactive `agent login` credential store is not documented for unattended containers) | env `CURSOR_API_KEY` (Cursor user API key) |
 | Google Antigravity (`agy`) | **not supported** (official headless auth needs an interactive sign-in plus a Linux keyring; the container file-token path is not read back) | env `GEMINI_API_KEY`; the image sets `modelProvider: gemini` in `~/.gemini/antigravity-cli/settings.json` |
 | Amp | **not supported** | env `AMP_API_KEY` (an access token from Amp Settings, or a service account's key) |
 
 Amp has no subscription/login-file mode: `amp login` stores a short-lived
 session token that the CLI cannot refresh from an environment variable, so an
 Amp experiment must use `auth_mode: api_key`.
+
+Copilot's direct subscription mode uses a GitHub token, not an interactive
+login file. Its endpoint mode is BYOK: `auth_mode: api_key` plus an `endpoint`
+makes the adapter set `COPILOT_OFFLINE=true` and the `COPILOT_PROVIDER_*`
+variables; the key is read from the host variable named by `api_key_env`
+through Copilot's key-command hook. Offline mode disables Copilot's web tools
+and GitHub MCP server. See
+[agents.md](agents.md#github-copilot-cli).
+
+Kilo's endpoint mode registers a `bench` provider in `KILO_CONFIG_CONTENT`
+with the key referenced as `{env:<api_key_env>}`; the image also sets
+`KILO_DISABLE_PROJECT_CONFIG=1`, and `--pure` disables external plugins.
+Subscription runs use the `kilo auth login` file.
+
+Cursor is API-key only: use `CURSOR_API_KEY` and `auth_mode: api_key`. The
+adapter rejects `subscription` and custom endpoints because Cursor CLI speaks
+its native agent protocol, not an OpenAI-compatible gateway; it makes no
+one-key parity claim with the gateway harnesses.
 
 Only the variables for the chosen mode are passed into the container. That
 matters for Claude Code, where `ANTHROPIC_API_KEY` would otherwise take
@@ -83,9 +104,9 @@ back to API-key billing; see
 [agents.md](agents.md#google-antigravity-agy) for the container limitation.
 With `api_key`, preflight also fails when `GEMINI_API_KEY` is missing.
 
-Codex and OpenCode refresh their login tokens. With the default `copy` mode a
-refreshed token is thrown away with the container. If logins start expiring
-between trials, switch that file to `bind_rw`.
+Codex, OpenCode and Kilo refresh their login tokens. With the default `copy`
+mode a refreshed token is thrown away with the container. If logins start
+expiring between trials, switch that file to `bind_rw`.
 
 Credential files default to `mode: copy` (a fresh copy per trial). If a CLI
 must write refreshed tokens back, use `bind_rw` for that file.
