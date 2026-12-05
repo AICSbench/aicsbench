@@ -67,6 +67,16 @@ class UsageFileRunner(StubRunner):
         self.usage = usage
 
     def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+        if list(command)[:2] == ["rm", "-f"]:
+            # The adapter clears a stale usage file before each attempt.
+            self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+            return CommandResult(
+                command=list(command),
+                exit_code=0,
+                stdout="",
+                stderr="",
+                duration_seconds=0.0,
+            )
         if list(command)[:1] == ["cat"]:
             self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
             text = self.usage() if callable(self.usage) else self.usage
@@ -682,6 +692,34 @@ def test_copilot_removes_a_stale_usage_file_before_the_run(tmp_path: Path) -> No
     assert any(cmd[0] == "cat" for cmd in commands)
     assert not result.usage.tokens.input_tokens.is_available
     assert "usage_file" not in result.raw
+
+
+def test_copilot_skips_usage_when_cleanup_fails(tmp_path: Path) -> None:
+    # If the stale summary cannot be removed, the adapter must not read it: a
+    # leftover file would otherwise be counted again for this attempt.
+    class FailingCleanupRunner(UsageFileRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+            if list(command)[:2] == ["rm", "-f"]:
+                self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+                return CommandResult(
+                    command=list(command),
+                    exit_code=1,
+                    stdout="",
+                    stderr="rm: cannot remove: Permission denied",
+                    duration_seconds=0.0,
+                )
+            return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+    runner = FailingCleanupRunner(
+        (SAMPLES / "copilot_success.jsonl").read_text(),
+        (SAMPLES / "copilot_usage.json").read_text(),
+    )
+    result = CopilotAdapter().run(task(tmp_path, model="mock-model"), runner)
+    assert result.succeeded
+    assert not any(call["command"][0] == "cat" for call in runner.calls)
+    assert not result.usage.tokens.input_tokens.is_available
+    assert "usage_file" not in result.raw
+    assert result.raw["usage_file_error"] == "could not remove the previous usage file"
 
 
 def test_copilot_failed_run_does_not_report_zero_usage(tmp_path: Path) -> None:

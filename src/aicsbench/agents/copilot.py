@@ -163,12 +163,17 @@ class CopilotAdapter(CliAgentAdapter):
 
     def run(self, task: AgentTask, runner: CommandRunner) -> AgentRunResult:
         """Run Copilot, then read the usage summary it wrote in the container."""
+        path = self._usage_path(task)
         # Repair attempts reuse the same container and trial id. Drop any summary
         # a previous attempt left behind, so this attempt can only report usage it
-        # wrote itself; otherwise a run that stops early re-reads stale totals.
-        runner.run(["rm", "-f", self._usage_path(task)], timeout_seconds=30)
+        # wrote itself. If the removal fails, the file cannot be trusted: report
+        # no usage rather than risk counting a previous attempt's totals again.
+        cleanup = runner.run(["rm", "-f", path], timeout_seconds=30)
         result = super().run(task, runner)
-        usage = self._read_usage_file(runner, self._usage_path(task))
+        if not cleanup.ok:
+            result.raw["usage_file_error"] = "could not remove the previous usage file"
+            return result
+        usage = self._read_usage_file(runner, path)
         if usage is not None:
             result.raw["usage_file"] = usage
             result.usage, result.reported_model = self.parse_usage(result.raw)
