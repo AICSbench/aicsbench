@@ -1296,10 +1296,25 @@ def test_qwen_command(tmp_path: Path) -> None:
     )
     assert cmd[:5] == ["qwen", "--bare", "--output-format", "stream-json", "--yolo"]
     assert "--max-wall-time" in cmd
+    assert cmd[cmd.index("--max-wall-time") + 1] == "120s"
     assert cmd[cmd.index("--auth-type") + 1] == "openai"
     assert "--openai-base-url" not in cmd
     assert cmd[cmd.index("--model") + 1] == "deepseek-v4.1-flash"
     assert cmd[-2:] == ["-p", "Build the API"]
+
+
+def test_qwen_wall_time_budget_is_configurable(tmp_path: Path) -> None:
+    # The CLI's own budget aborts the run (exit 55) when it is too short for a
+    # coding trial, so an experiment can widen it.
+    adapter = QwenCodeAdapter({"wall_time_budget_seconds": 2400})
+    cmd = adapter.build_command(task(tmp_path, model="m", auth_mode=AuthMode.API_KEY))
+    assert cmd[cmd.index("--max-wall-time") + 1] == "2400s"
+
+
+def test_qwen_rejects_an_invalid_wall_time_budget() -> None:
+    for bad in (0, -5, "120", 1.5, None, True):
+        with pytest.raises(ValueError):
+            QwenCodeAdapter().validate_options({"wall_time_budget_seconds": bad})
 
 
 def test_qwen_subscription_selects_the_copied_oauth_credential(tmp_path: Path) -> None:

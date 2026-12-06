@@ -27,7 +27,7 @@ run-level budgets) and the pinned CLI itself on 2026-12-05:
 * Qwen Code retries 429/529 with exponential backoff (10 attempts, 60 s first
   delay) and ``QWEN_CODE_UNATTENDED_RETRY`` only extends that. To keep a rate
   limit from turning into a trial timeout, the adapter bounds the CLI with
-  ``--max-wall-time`` (90% of the trial's own timeout) and reports the CLI's
+  ``--max-wall-time`` (120 s by default) and reports the CLI's
   own retry/abort messages, which name the 429, as the limit event.
 * Subscription auth copies ``~/.qwen/oauth_creds.json``; API-key auth uses the
   provider's variable (``OPENAI_API_KEY`` by default).
@@ -58,19 +58,23 @@ from aicsbench.models.enums import AuthMode, MetricSource
 from aicsbench.models.metrics import Metric, TokenUsage, UsageMetrics
 from aicsbench.models.results import RateLimitEvent
 
-_OPTIONS = {"api_key_env"}
+_OPTIONS = {"api_key_env", "wall_time_budget_seconds"}
 
 _TERMINAL_FAILURE_SUBTYPES = ("error", "error_during_execution", "error_max_turns")
 """``result.subtype`` prefixes that mark a failed run even when it exits 0."""
 
 QWEN_WALL_TIME_BUDGET_SECONDS = 120
-"""The CLI's own wall-clock budget for one trial.
+"""Default CLI wall-clock budget for one trial.
 
 Qwen Code retries 429/529 with exponential backoff (10 attempts, 60 s first
 delay) and ``QWEN_CODE_UNATTENDED_RETRY`` only extends that. Bounding the CLI
 keeps a rate limit from burning the whole trial; the budget abort exits 55 and
-the retry record names the limit. A coding trial that legitimately needs more
-than two minutes should raise this constant rather than remove the bound.
+the retry record names the limit.
+
+The bound must still leave room to write the implementation: a coding task on a
+fresh stack needs minutes, not two, and a trial that hits this budget is a
+failed trial rather than a rate limit. Set ``wall_time_budget_seconds`` in the
+agent options to widen it (the trial's own timeout still applies).
 """
 
 
@@ -139,6 +143,11 @@ class QwenCodeAdapter(CliAgentAdapter):
         unknown = set(options) - _OPTIONS
         if unknown:
             raise ValueError(f"unknown qwen options {sorted(unknown)}; known: {sorted(_OPTIONS)}")
+        budget = options.get("wall_time_budget_seconds", QWEN_WALL_TIME_BUDGET_SECONDS)
+        if type(budget) is not int or budget <= 0:
+            raise ValueError(
+                f"qwen wall_time_budget_seconds must be a positive integer, got {budget!r}"
+            )
 
     def build_command(self, task: AgentTask) -> list[str]:
         if task.endpoint is not None and not task.model:
@@ -146,6 +155,7 @@ class QwenCodeAdapter(CliAgentAdapter):
                 "qwen needs an explicit model with a custom endpoint; set model in "
                 "the agent selection"
             )
+        budget = self.options.get("wall_time_budget_seconds", QWEN_WALL_TIME_BUDGET_SECONDS)
         cmd = [
             self.executable,
             "--bare",
@@ -155,7 +165,7 @@ class QwenCodeAdapter(CliAgentAdapter):
             # A short CLI budget bounds Qwen Code's 429 retries; without it a
             # limit can burn the whole trial and look like a timeout.
             "--max-wall-time",
-            f"{QWEN_WALL_TIME_BUDGET_SECONDS}s",
+            f"{budget}s",
         ]
         if task.endpoint is not None:
             # --openai-base-url keeps the endpoint out of a workspace settings

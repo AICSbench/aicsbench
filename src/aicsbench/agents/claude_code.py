@@ -95,7 +95,16 @@ class ClaudeCodeAdapter(CliAgentAdapter):
     def endpoint_env(self, task: AgentTask) -> dict[str, str]:
         if task.endpoint is None:
             return {}
-        return {"ANTHROPIC_BASE_URL": task.endpoint.base_url}
+        # Claude Code >= 2.1.154 sends reminder and attachment text as
+        # ``role: "system"`` entries inside ``messages`` for models released
+        # after Opus 4.8 and for unrecognized IDs (anthropics/claude-code#63469).
+        # Strict Anthropic-compatible gateways reject that shape with
+        # ``Invalid discriminator value ... messages.N.role``, so the gateway
+        # path turns the capability off for every model.
+        return {
+            "ANTHROPIC_BASE_URL": task.endpoint.base_url,
+            "CLAUDE_CODE_MODEL_CAPABILITIES": "*=-mid_conv_system",
+        }
 
     def build_command(self, task: AgentTask) -> list[str]:
         cmd = [

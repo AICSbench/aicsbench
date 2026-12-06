@@ -375,7 +375,12 @@ def test_opencode_provider_config_rejects_a_foreign_provider_model(tmp_path: Pat
 def test_claude_endpoint_mapping() -> None:
     adapter = ClaudeCodeAdapter()
     task = adapter_task(Path("/tmp"), endpoint=ENDPOINT, auth_mode=AuthMode.API_KEY)
-    assert adapter.endpoint_env(task) == {"ANTHROPIC_BASE_URL": "https://openrouter.ai/api/v1"}
+    # Strict gateways reject the mid-conversation ``role: "system"`` entries a
+    # recent Claude Code sends, so the capability is disabled on the gateway path.
+    assert adapter.endpoint_env(task) == {
+        "ANTHROPIC_BASE_URL": "https://openrouter.ai/api/v1",
+        "CLAUDE_CODE_MODEL_CAPABILITIES": "*=-mid_conv_system",
+    }
     auth = adapter.endpoint_auth(ENDPOINT)
     assert auth.env == []
     # The gateway token is renamed: the container's ANTHROPIC_AUTH_TOKEN is read

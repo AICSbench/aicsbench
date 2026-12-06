@@ -14,8 +14,7 @@
 #   aicsbench run --config examples/gateway-pi-qwen-goose.yaml
 #
 # Pi and Goose are API-key only in a trial, so this whole experiment runs with
-# auth_mode: api_key. Use the gateway's own model ID if it differs from
-# deepseek-v4.1-flash.
+# auth_mode: api_key. Use the model ID expected by your gateway.
 task: url-shortener-api
 agents:
   - agent: pi
@@ -26,7 +25,9 @@ agents:
       base_url: https://gateway.example.invalid/v1
       api_key_env: COMMAND_CODE_API_KEY
   - agent: qwen
-    model: deepseek-v4.1-flash               # Qwen Code takes a bare model ID
+    model: deepseek/deepseek-v4.1-flash     # forwarded verbatim to Command Code
+    options:
+      wall_time_budget_seconds: 1800        # default: 120; trial timeout still applies
     endpoint:
       provider: commandcode
       base_url: https://gateway.example.invalid/v1
