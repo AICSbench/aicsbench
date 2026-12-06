@@ -952,11 +952,16 @@ def _drop_shadowed_api_key(
     credential (Claude Code checks ``ANTHROPIC_API_KEY`` before the gateway's
     ``ANTHROPIC_AUTH_TOKEN``), so an explicit ``auth.env`` entry for it would
     bypass the gateway. The endpoint's own variable (``endpoint.api_key_env``)
-    is never dropped.
+    is never dropped, including when it reaches the container under a renamed
+    variable (Qwen Code reads the gateway key as ``OPENAI_API_KEY``).
     """
     shadowed = set(adapter.default_auth(AuthMode.API_KEY).env) - {endpoint.api_key_env}
     env = [name for name in auth.env if name not in shadowed]
-    env_from = {c: h for c, h in auth.env_from.items() if c not in shadowed}
+    # A renamed credential carries the endpoint's host variable; it is the
+    # gateway key, not a provider key, even if the container name matches.
+    env_from = {
+        c: h for c, h in auth.env_from.items() if c not in shadowed or h == endpoint.api_key_env
+    }
     if env == auth.env and env_from == auth.env_from:
         return auth
     return AgentAuthConfig(mode=auth.mode, env=env, env_from=env_from, files=auth.files)
