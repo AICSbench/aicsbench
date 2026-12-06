@@ -37,4 +37,5 @@ from aicsbench.agents import (  # noqa: E402, F401
     opencode,
     pi,
     qwen,
+    vibe,
 )
