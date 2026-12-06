@@ -1,0 +1,18 @@
+{
+ "outcome": "finished",
+ "stop_reason": null,
+ "error": null,
+ "session_id": "41c9cdc3-63c9-463f-5de3-5c293882a169",
+ "usage": {
+  "input_tokens": 360,
+  "output_tokens": 60,
+  "cached_input_tokens": 0,
+  "total_tokens": 420
+ },
+ "cost_usd": 0.0,
+ "steps": 3,
+ "config": {
+  "active_model": "mock-model"
+ },
+ "vibe_version": "3.2.1"
+}
