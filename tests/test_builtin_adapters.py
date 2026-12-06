@@ -1104,9 +1104,12 @@ def test_pi_image_layer_pins_the_npm_package() -> None:
     layer = PiAdapter().image_layer()
     assert layer.cli_version == "1.8.0"
     assert layer.requires == ["node"]
-    assert (
-        "npm install -g --no-audit --no-fund @earendil-works/pi-coding-agent@1.8.0"
-    ) in " ".join(layer.install_commands)
+    install = " ".join(layer.install_commands)
+    # The prefix is explicit: the Alpine branch symlinks the distro npm, whose
+    # global prefix is not /opt/agent-node.
+    assert "npm install -g --prefix /opt/agent-node --no-audit --no-fund" in install
+    assert "@earendil-works/pi-coding-agent@1.8.0" in install
+    assert "sed -i '1c#!/opt/agent-node/bin/node'" in install
     assert layer.env == {"PI_OFFLINE": "1"}
 
 
@@ -1161,9 +1164,9 @@ def test_pi_endpoint_generates_models_json(tmp_path: Path) -> None:
     assert entry["apiKey"] == "$COMMAND_CODE_API_KEY"
     model = entry["models"][0]
     assert model["id"] == "deepseek-v4.1-flash" and model["name"] == "deepseek-v4.1-flash"
-    # A requested thinking level must not be clamped away by the declaration.
-    assert model["reasoning"] is True
-    assert model["thinkingLevelMap"]["high"] == "high"
+    # No effort was requested, so the model must not be declared reasoning:
+    # Pi would otherwise default to "medium" and send reasoning_effort.
+    assert "reasoning" not in model and "thinkingLevelMap" not in model
     cmd = adapter.build_command(task_with_endpoint)
     assert cmd[cmd.index("--provider") + 1] == "bench"
     # --provider pins the lookup, so the generated provider's model is bare.
@@ -1662,3 +1665,25 @@ def test_goose_recovered_historical_error_is_not_a_failure(tmp_path: Path) -> No
     )
     assert result.succeeded and result.error is None
     assert result.raw["diagnostics"] == ["Context length exceeded"]
+
+
+def test_pi_endpoint_declares_reasoning_only_when_an_effort_is_requested(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    adapter = PiAdapter()
+    base = task(
+        tmp_path,
+        model="commandcode/deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    # Without an effort, Pi would default the level to medium and send
+    # reasoning_effort to an endpoint model that may not reason.
+    quiet = adapter.provider_config(base)["providers"]["bench"]["models"][0]
+    assert "reasoning" not in quiet and "thinkingLevelMap" not in quiet
+    loud = adapter.provider_config(base.model_copy(update={"reasoning_effort": "high"}))[
+        "providers"
+    ]["bench"]["models"][0]
+    assert loud["reasoning"] is True
+    assert loud["thinkingLevelMap"]["high"] == "high"

@@ -106,8 +106,13 @@ class PiAdapter(CliAgentAdapter):
             cli_version=self.cli_version,
             requires=["node"],
             install_commands=[
-                # Pi requires Node >=22.19; a stack can have an older Node first on PATH.
-                "PATH=/opt/agent-node/bin:$PATH npm install -g --no-audit --no-fund "
+                # Pi requires Node >=22.19, and the layer appends the agent Node
+                # to PATH, so a stack with an older Node can win at run time.
+                # Install with that Node and give the entry point an absolute
+                # shebang. --prefix is explicit: the Alpine branch symlinks the
+                # distro npm, whose global prefix is not /opt/agent-node.
+                "PATH=/opt/agent-node/bin:$PATH "
+                "npm install -g --prefix /opt/agent-node --no-audit --no-fund "
                 f"@earendil-works/pi-coding-agent@{self.cli_version} && "
                 "sed -i '1c#!/opt/agent-node/bin/node' "
                 '"$(readlink -f /opt/agent-node/bin/pi)"'
@@ -201,21 +206,36 @@ class PiAdapter(CliAgentAdapter):
                         {
                             "id": model,
                             "name": model,
-                            "reasoning": True,
-                            # OpenAI-compatible gateways take the effort name
-                            # as-is; mapping every level keeps --thinking from
-                            # being clamped to off.
-                            "thinkingLevelMap": {
-                                "minimal": "minimal",
-                                "low": "low",
-                                "medium": "medium",
-                                "high": "high",
-                                "xhigh": "xhigh",
-                                "max": "max",
-                            },
+                            **self._reasoning_declaration(task.reasoning_effort),
                         }
                     ],
                 }
+            },
+        }
+
+    @staticmethod
+    def _reasoning_declaration(effort: str | None) -> dict[str, Any]:
+        """The model's thinking declaration for the generated ``models.json``.
+
+        Pi defaults a reasoning-capable model to the ``medium`` thinking level
+        and sends ``reasoning_effort`` on every request, which a strict
+        OpenAI-compatible endpoint can reject for a model that does not reason.
+        The declaration is therefore added only when the trial asks for an
+        effort; a run with no requested effort sends no such parameter.
+        """
+        if effort is None:
+            return {}
+        return {
+            "reasoning": True,
+            # OpenAI-compatible gateways take the effort name as-is; mapping
+            # every level keeps --thinking from being clamped to off.
+            "thinkingLevelMap": {
+                "minimal": "minimal",
+                "low": "low",
+                "medium": "medium",
+                "high": "high",
+                "xhigh": "xhigh",
+                "max": "max",
             },
         }
 
