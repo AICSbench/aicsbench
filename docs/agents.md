@@ -5,12 +5,14 @@ the platform's pinned Node.js where the CLI needs it) and runs it once per
 trial, non-interactively, in the workspace. Flags and output formats below were
 checked against the official docs and against the pinned CLI itself (`--help`
 and its output) on 2026-11-13 (Amp on 2026-11-21, `agy` on 2026-11-22; GitHub
-Copilot CLI, Kilo CLI, Cursor CLI, Pi, Qwen Code and Goose on 2026-12-05).
-Bumping a version means re-checking this page.
+Copilot CLI, Kilo CLI, Cursor CLI, Pi, Qwen Code and Goose on 2026-12-05;
+Mistral Vibe, mini-SWE-agent and Cline on 2026-12-06). Bumping a version means
+re-checking this page.
 
 In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
-`agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `pi`, `qwen`, `goose`)
-is the **harness**, and its pinned CLI version is the **harness version**.
+`agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `pi`, `qwen`, `goose`,
+`vibe`, `mini`, `cline`) is the **harness**, and its pinned CLI version is the
+**harness version**.
 
 | | Claude Code | Codex CLI | OpenCode | Amp |
 | --- | --- | --- | --- | --- |
@@ -41,6 +43,33 @@ is the **harness**, and its pinned CLI version is the **harness version**.
 | Reasoning effort | `--thinking off\|minimal\|low\|medium\|high\|xhigh\|max` | none (per-model provider config) | none |
 | Output | JSONL events | JSONL events | one JSON object (or JSONL with `stream-json`) |
 | Updates off | pinned npm install; `--offline`, `PI_OFFLINE=1` | pinned npm install | pinned tarball; no update call |
+
+| | Mistral Vibe | mini-SWE-agent | Cline CLI |
+| --- | --- | --- | --- |
+| Adapter name | `vibe` | `mini` | `cline` |
+| Pinned version | `mistral-vibe==3.2.1` (uv tool, Python 3.14) | `mini-swe-agent==2.4.6` (pinned wheel) | `cline@3.0.76` |
+| Command | `vibe -p <prompt> --output streaming --output-dir <dir> --auto-approve --max-turns <n>` | `mini -t <prompt> --yolo --exit-immediately -o <trajectory> --config mini.yaml --config <generated>` | `cline --json --yolo --data-dir <dir> --cwd <workdir> --retries <n>` |
+| Model | `--model <alias>` (the generated model's alias) | `-m openai/<model>` or `anthropic/<model>` | `--model <id>` (the generated profile's model) |
+| Reasoning effort | `--thinking <level>` | none | `--thinking none\|low\|medium\|high\|xhigh` |
+| Output | JSONL stream plus `export.json` per run | trajectory JSON | JSONL events, terminal `run_result` |
+| Updates off | pinned install; `VIBE_DISABLE_UPDATE_CHECK=1` | pinned install; `MSWEA_CONFIGURED=true` | pinned npm install; `CLINE_NO_INTERACTIVE=1` |
+
+**Protocol selection is explicit, per harness.** With a custom endpoint the
+adapter requires the wire protocol instead of guessing from the model name:
+
+| Wire | Vibe `api_style` | mini `wire_api` | Cline `wire_api` (provider ID) | Request path |
+| --- | --- | --- | --- | --- |
+| OpenAI Chat | `chat` → `openai` | `chat` → `litellm` | `chat` → `openai-compatible` | `<base>/chat/completions` |
+| OpenAI Responses | `responses` → `openai-responses` | `responses` → `litellm_response` | `responses` → `openai-native` | `<base>/responses` |
+| Anthropic Messages | `messages` → `anthropic` | `messages` → `anthropic/` model prefix | `messages` → `anthropic` | `<base>/messages` |
+
+Vibe's Anthropic transport appends `/v1/messages` to `api_base` itself, so its
+`base_url` must be the API root, not the `.../v1` base; the adapter rejects a
+base ending in `/v1` rather than sending `/v1/v1/messages`. Vibe's Chat and
+Responses transports append `/chat/completions` and `/responses` to the base,
+so those use the usual `.../v1` base. Cline appends `/messages` to the base URL
+and accepts the `/v1` form. mini's Messages wire appends `/v1/messages` and
+needs the root like Vibe.
 
 Permission prompts are turned off in every CLI: the trial container is the
 execution boundary and the agent runs as a non-root user. It shares a per-trial
@@ -74,6 +103,15 @@ network with its services and can make outbound HTTPS requests.
 | Turns | assistant turns | `num_turns` | **unavailable**: the JSON output has token totals only |
 | Model actually used | yes, from each assistant message | yes, from the `init` message | yes, from each assistant message's `inference.requestedModel` |
 | Usage / rate limits | assistant `stopReason: error`, its `errorMessage`, stderr | CLI retry records plus the budget abort (HTTP 429) | assistant `error` blocks, `metadata.status`, stderr |
+
+| Metric | Mistral Vibe | mini-SWE-agent | Cline CLI |
+| --- | --- | --- | --- |
+| Input / cached / output tokens | yes, from `export.json` (input includes cached) | yes, summed from each provider response's `usage` in the trajectory | yes, from the terminal `run_result` usage |
+| Reasoning tokens | no | no (a provider that reports them is summed, not added to output) | no |
+| Cost | **unavailable**: Vibe prices its own table, not the gateway | **unavailable**: LiteLLM's price-table estimate, not a bill | **unavailable**: Cline's own estimate, not a bill |
+| Turns | `steps` from the export | model calls with a recorded response | `iterations` |
+| Model actually used | the configured alias only | the response's `model` | the terminal result's `model` |
+| Usage / rate limits | terminal `outcome`/`stop_reason` and `error` | terminal `exit_status`, stderr | `finishReason`, `error` events, stderr |
 
 Notes:
 
@@ -385,6 +423,137 @@ assistant `error` block or `status: error` fails the run even when the CLI
 exits 0, and a failed run's zeroed totals are recorded as unavailable, not as
 zero usage.
 
+## Mistral Vibe
+
+Select `vibe` (or `vibe:<model>`). The trial image installs Vibe **3.2.1**
+through its official `uv` path: the uv installer is fetched at a pinned version
+and checked against its published SHA-256, then `uv tool install --python 3.14`
+provisions an isolated interpreter. The tool environment and interpreter are
+placed under `/opt/uv` (not root's home), so the non-root agent user can read
+and run them on any base image. That also keeps the CLI independent of the
+stack image's Python (Vibe needs 3.12+ and ships `manylinux_2_28` wheels only).
+The run is `vibe -p <prompt> --output streaming --output-dir <dir>
+--auto-approve --max-turns <n>`; `--auto-approve` approves tool calls because
+the trial container is the isolation boundary, and `--max-turns` (default 200,
+option `max_turns`) bounds a looping model so it fails instead of timing out.
+`VIBE_HOME` points at a per-trial home, so host sessions and trusted folders are
+never read.
+
+Auth is API-key only. A Mistral subscription needs an interactive sign-in this
+adapter does not copy, so `subscription` is rejected. With an endpoint the key
+comes from the endpoint's `api_key_env`.
+
+**Custom endpoint.** The adapter writes a `config.toml` with one `generic`
+provider (`api_base`, `api_key_env_var`, `api_style`) and one model alias, then
+removes the directory after the run. The key's **variable name** is in the file;
+its value never is. The protocol is an explicit agent option, `api_style`:
+`chat` → `openai`, `responses` → `openai-responses`, `messages` → `anthropic`.
+An endpoint run without `api_style` is refused instead of defaulting to Chat.
+The Anthropic style appends `/v1/messages` itself, so that endpoint's base URL
+must be the API root; a base ending in `/v1` is rejected rather than producing
+`/v1/v1/messages`. See `examples/gateway-vibe-mini-cline.yaml`.
+
+Usage comes from the per-run `export.json` the CLI always writes: `input_tokens`
+(already including cached input), `cached_input_tokens`, `output_tokens`,
+`total_tokens` and `steps`. `cost_usd` is Vibe's own price-table figure, not a
+gateway bill, so cost is unavailable. A non-`finished` outcome, an error, or a
+missing export fails the run or leaves usage unavailable instead of inventing a
+value.
+
+**Limitation at this pin.** Vibe's Anthropic transport drops an assistant turn
+that carries a text block before its `tool_use` block: the tool is not
+executed and the run ends `finished` with no further model call. A response
+whose tool call is the only content block loops correctly. The adapter cannot
+enforce a gateway's response shape; a gateway that emits preamble text before
+every tool call will end Vibe's Anthropic runs early. Chat and Responses do not
+show this behavior.
+
+## mini-SWE-agent
+
+Select `mini` (or `mini:<model>`). The trial image installs
+`mini-swe-agent==2.4.6` in its own virtualenv and runs `mini -t <prompt> --yolo
+--exit-immediately -o <trajectory> --config mini.yaml --config <generated>`.
+The layer declares `python3` and `python3-venv` (the PHP stacks have neither)
+and sets `PIP_USER=0` on both pip calls, because some stacks export
+`PIP_USER=1`, which pip refuses inside a virtualenv. `--config` replaces mini's
+default config, so the shipped `mini.yaml` is named first and the generated
+file only adds cost tracking and, for an endpoint, the model class. `--yolo`
+skips confirmations and `--exit-immediately` ends the run on the agent's submit
+command. `MSWEA_CONFIGURED=true` suppresses first-run setup, and the host's
+`~/.config/mini-swe-agent` is never read.
+
+Auth is API-key only; mini has no subscription login. With an endpoint the
+gateway key is renamed into the provider variable LiteLLM reads
+(`OPENAI_API_KEY` for Chat and Responses, `ANTHROPIC_API_KEY` for Messages).
+
+**Custom endpoint.** The protocol is the explicit agent option `wire_api`:
+`chat` → `litellm` (Chat Completions), `responses` → `litellm_response`
+(Responses), `messages` → LiteLLM's `anthropic/` model prefix (Messages). The
+adapter sets `OPENAI_API_BASE` (Chat), `OPENAI_BASE_URL` (Responses) or
+`ANTHROPIC_BASE_URL` (Messages) and prefixes the model with `openai/` or
+`anthropic/`, because LiteLLM refuses a bare model ID and retries it until the
+trial times out. The Messages base URL must be the API root (LiteLLM appends
+`/v1/messages`). The generated config holds no key and no base URL. See
+`examples/gateway-vibe-mini-cline.yaml`.
+
+`MSWEA_COST_TRACKING=ignore_errors` is required: LiteLLM otherwise aborts on an
+unknown model price before the first tool call. Usage is summed from each
+provider response's `usage` recorded in the trajectory — measured per call, not
+LiteLLM's price-table estimate. LiteLLM already normalises `prompt_tokens` to
+all input tokens (for Anthropic it adds the cache buckets itself), so the
+adapter uses that count directly and keeps the cache fields as subset metrics;
+adding them again would double-count. A terminal `exit_status` other than
+`Submitted` (`RepeatedFormatError`, `LimitsExceeded`, `TimeExceeded`) fails the
+run even when the process exits 0.
+
+## Cline CLI
+
+Select `cline` (or `cline:<model>`). The trial image installs `cline@3.0.76`
+and runs `cline --json --yolo --data-dir <dir> --cwd <workdir> --retries <n>`.
+`--json` prints one JSON object per line and `run_result` is terminal:
+`finishReason` (`completed` or `aborted`), `iterations`, `usage` and the model.
+A recoverable `agent_event` error (for example a 429 the CLI retried) is
+recorded as a non-fatal rate-limit event, so a run that recovered is not marked
+failed. `--yolo` approves tools; the trial container is the isolation boundary.
+Cline ends a run only on its `submit_and_exit` tool. `--retries` limits
+consecutive mistakes, not successful turns or total iterations; the adapter
+exposes it as the `max_consecutive_mistakes` option (default 200). It therefore
+does not cap a well-behaved loop: a run that keeps making successful calls
+without submitting is stopped by the trial timeout, which stays the elapsed-time
+bound.
+
+Auth is API-key only. **The key is env-only.** The pinned CLI's built-in
+provider manifests declare `apiKeyEnv` (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`,
+...), and `providers.json` accepts a profile that names the provider, model and
+base URL **without** an `apiKey`. Verified against the pinned build: such a
+profile sends the key from the environment and never writes the value back to
+the profile or the log. `cline auth --apikey` would persist the value, so the
+adapter never uses it. The generated profile lives at
+`<data-dir>/settings/providers.json` (the path the CLI reads) and is removed
+after the run; `CLINE_PROVIDER_SETTINGS_PATH` points the CLI at it.
+
+Without an endpoint the CLI keeps its default provider, Cline's own account
+API, which reads `CLINE_API_KEY`; that is the adapter's default API-key
+variable. An OpenAI or Anthropic key is only useful through an `endpoint`,
+where the adapter selects the matching provider.
+
+**Custom endpoint.** The protocol is the explicit agent option `wire_api`, and
+each value is a different Cline provider ID: `chat` → `openai-compatible`
+(`/chat/completions`), `responses` → `openai-native` (`/responses`),
+`messages` → `anthropic` (`/messages`). The profile carries the base URL and
+the model and no key. Cline resolves a provider's key from that provider's own
+variable, so an endpoint key that is another provider's variable is rejected
+before the trial: an Anthropic-keyed endpoint cannot serve the `openai-native`
+Responses provider. See `examples/gateway-vibe-mini-cline.yaml`.
+
+**Rejected path on this pin.** `cline auth --baseurl` refuses the Anthropic
+provider ("base URL is only supported for OpenAI and OpenAI-compatible
+providers"); it accepts `openai-compatible` and `openai-native`. The adapter
+therefore writes the Anthropic profile directly. That path was verified end to
+end against a mock gateway, but it is not a path the CLI's auth command can
+create. `totalCost` is Cline's own estimate, not a gateway bill, so cost is
+unavailable; `aggregateUsage` repeats `usage` and is never added on top.
+
 ## Not yet supported
 
 - MCP servers (`best_ecosystem` tooling). Claude Code runs with
@@ -393,7 +562,10 @@ zero usage.
   servers, Kilo runs with `--pure`, Cursor's standard setup passes no MCP
   configuration, Pi runs with `--no-mcp`, Qwen Code with `--bare` (which skips
   MCP servers), and Goose with `--no-profile` plus only the `developer` builtin;
-  none of the new adapters configures an MCP server.
+  Vibe runs with its per-trial home and no MCP server configured, mini with a
+  generated config that names no MCP server, and Cline with a generated profile
+  that configures only the model provider. None of the new adapters configures
+  an MCP server.
 - Copilot's BYOK path runs in offline mode, which disables its web tools and
   GitHub MCP server. Direct Copilot runs use a GitHub token; the interactive
   `copilot login` store is not copied into a trial.
@@ -414,6 +586,15 @@ zero usage.
 - Qwen Code's 120 s CLI budget: a rate limit is reported promptly, but a
   legitimate long coding run is also cut off at that point. Raise
   `options.wall_time_budget_seconds` before benchmarking longer tasks.
+- Vibe subscription auth: a Mistral account sign-in is interactive; the adapter
+  is API-key only and does not copy a login file.
+- Vibe's Anthropic transport drops a tool call that follows a text block in the
+  same assistant turn (see above). Chat and Responses are unaffected.
+- mini-SWE-agent and Cline subscription auth: neither CLI has a documented
+  non-interactive subscription login this adapter can copy; both are API-key
+  only.
+- Cline's Anthropic provider cannot be created with `cline auth --baseurl` at
+  this pin; the adapter writes the profile directly (see above).
 - Checking credentials before a trial: it would cost a model call, so a bad
   credential shows up as an `agent_error` on the first trial.
 
@@ -436,3 +617,34 @@ Pi an aborted response). That verifies the command line, endpoint mapping,
 parsing and metric normalisation. It does not replace a live `url-shortener-api`
 smoke trial on a real Command Code account with Docker: the image-layer builds
 and the full agent loop on the benchmark stacks were not run here.
+
+**Mistral Vibe 3.2.1, mini-SWE-agent 2.4.6 and Cline 3.0.76** were installed on
+the host at those exact versions and run through their adapters against one
+local mock gateway that serves Chat, Responses and Messages and records every
+request's path, headers and body. Each harness completed a real headless tool
+loop (write a file, observe the tool result, submit) on all three wires:
+
+| Harness | Wire | Requests | Observed usage (input/output) | Result |
+| --- | --- | --- | --- | --- |
+| Vibe | Chat | 3 to `/chat/completions` | 360 / 60, 3 steps | file written, `finished` |
+| Vibe | Responses | 3 to `/responses` | 360 / 60, 3 steps | file written, `finished` |
+| Vibe | Messages | 3 to `/messages` | 360 / 60, 3 steps | file written, `finished` |
+| mini | Chat | 2 to `/chat/completions` | 240 / 40, 2 calls | file written, `Submitted` |
+| mini | Responses | 2 to `/responses` | 240 / 40, 2 calls | file written, `Submitted` |
+| mini | Messages | 2 to `/messages` | 240 / 40, 2 calls | file written, `Submitted` |
+| Cline | Chat | 2 to `/chat/completions` | 240 / 40, 2 iterations | file written, `completed` |
+| Cline | Responses | 2 to `/responses` | 240 / 40, 2 iterations | file written, `completed` |
+| Cline | Messages | 2 to `/messages` | 240 / 40, 2 iterations | file written, `completed` |
+
+The mock's auth-header log stored only a scheme and a hash. Cline's
+`providers.json` after each run contained the provider, model and base URL and
+no `apiKey`; the key value did not appear in any generated config, adapter log
+or result. Vibe's `export.json` summed both model calls' usage, and mini's
+trajectory carried each provider response's measured `usage`.
+
+These are mock-gateway runs: they verify the command line, the protocol
+routing, the headless tool loop and metric parsing for the pinned builds. They
+are not a live `url-shortener-api` trial on a real gateway, and the image-layer
+builds were not run here (the Vibe installer recipe and the mini install
+commands were executed on the host with writable install roots; the mini
+probe is `mini --help`, since the CLI has no `--version`).

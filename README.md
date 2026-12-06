@@ -69,7 +69,7 @@ aicsbench dashboard --port 8765
 
 In results, the agent CLI is called the **harness** (`claude`, `codex`,
 `commandcode`, `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `pi`,
-`qwen`, `goose`);
+`qwen`, `goose`, `vibe`, `mini`, `cline`);
 `--by harness_version` compares the versions it reported, and `--by` takes up
 to three comma-separated dimensions.
 `--tasks` (alias `--matrix`) compares the same groups across several tasks: one
@@ -231,7 +231,7 @@ src/aicsbench/
   cli/            Typer entry point (`aicsbench`)
   config/         Pydantic schemas: tasks, stacks, experiments, platform settings; YAML/JSON loader
   models/         Enums, metric schemas (with explicit availability), result records
-  agents/         AgentAdapter interface, registry, built-in claude/codex/commandcode/agy/opencode/amp/copilot/kilo/cursor/pi/qwen/goose adapters
+  agents/         AgentAdapter interface, registry, built-in claude/codex/commandcode/agy/opencode/amp/copilot/kilo/cursor/pi/qwen/goose/vibe/mini/cline adapters
   environment/    ExecutionEnvironment interface, Docker implementation, per-trial workspaces
   orchestrator/   Planning (randomized, seeded), trial execution, git metrics, JUnit parsing
   dashboard.py     Loopback-only comparison dashboard
@@ -244,6 +244,7 @@ examples/agy-api-key.yaml Example API-key experiment (Google Antigravity)
 examples/gateway-copilot-kilo.yaml Example gateway experiment (Copilot BYOK + Kilo)
 examples/cursor-api-key.yaml Example API-key experiment (Cursor CLI)
 examples/gateway-pi-qwen-goose.yaml Example gateway experiment (Pi + Qwen Code + Goose)
+examples/gateway-vibe-mini-cline.yaml Example gateway experiment (Vibe + mini-SWE-agent + Cline)
 tests/                   Unit tests (pytest); tests/integration needs Docker
 ```
 
