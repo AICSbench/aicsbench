@@ -49,9 +49,10 @@ class EndpointConfig(StrictModel):
     api_key_env: str = Field(
         description="Name of the host environment variable holding the gateway key.",
     )
-    wire_api: Literal["chat", "responses"] | None = Field(
+    wire_api: Literal["chat", "responses", "anthropic"] | None = Field(
         default=None,
-        description="Codex only; ignored by the other adapters.",
+        description="Codex, Junie, Trae and CodeBuddy read it; the other adapters ignore it. "
+        "'anthropic' selects the Anthropic Messages protocol where an adapter supports it.",
     )
 
     @property
@@ -201,14 +202,17 @@ class AgentSelection(StrictModel):
         the CLI selects another provider and bypasses the gateway. Copilot's
         BYOK mode also needs an explicit model; it takes a bare model ID. The
         other harnesses keep their own model forms (Codex and Claude Code take
-        the bare model ID even through a gateway). Pi, Qwen Code and Goose each
-        need an explicit model too: Pi cannot tell which provider offers an
-        ambiguous ID, Qwen Code has no default endpoint model, and Goose has no
-        default model at all.
+        the bare model ID even through a gateway). Pi, Qwen Code, Goose, Junie,
+        Trae and CodeBuddy each need an explicit model too: Pi cannot tell
+        which provider offers an ambiguous ID, Qwen Code has no default endpoint
+        model, Goose has no default model at all, and Junie, Trae and CodeBuddy
+        take the model from the config file this platform generates.
         """
         if self.endpoint is None:
             return self
-        if self.agent in {"copilot", "goose", "pi", "qwen"} and not self.model:
+        if self.agent in {"codebuddy", "copilot", "goose", "junie", "pi", "qwen", "trae"} and (
+            not self.model
+        ):
             raise ValueError(
                 f"a {self.agent} selection with an endpoint needs an explicit model; "
                 "the harness has no default that would run through the gateway"

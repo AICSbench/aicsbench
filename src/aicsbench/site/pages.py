@@ -40,12 +40,15 @@ _HARNESS_LABELS = {
     "agy": "Google Antigravity",
     "amp": "Amp",
     "claude": "Claude Code",
+    "codebuddy": "CodeBuddy",
     "codex": "Codex",
     "commandcode": "Command Code",
     "goose": "Goose",
+    "junie": "Junie",
     "opencode": "OpenCode",
     "pi": "Pi",
     "qwen": "Qwen Code",
+    "trae": "Trae Agent",
 }
 _MODEL_LABELS = {"gpt-6-luna": "GPT-6 Luna"}
 _STACK_LABELS = {
