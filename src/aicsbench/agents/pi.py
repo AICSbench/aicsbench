@@ -106,8 +106,11 @@ class PiAdapter(CliAgentAdapter):
             cli_version=self.cli_version,
             requires=["node"],
             install_commands=[
-                "npm install -g --no-audit --no-fund "
-                f"@earendil-works/pi-coding-agent@{self.cli_version}"
+                # Pi requires Node >=22.19; a stack can have an older Node first on PATH.
+                "PATH=/opt/agent-node/bin:$PATH npm install -g --no-audit --no-fund "
+                f"@earendil-works/pi-coding-agent@{self.cli_version} && "
+                "sed -i '1c#!/opt/agent-node/bin/node' "
+                '"$(readlink -f /opt/agent-node/bin/pi)"'
             ],
             env={"PI_OFFLINE": "1"},
         )

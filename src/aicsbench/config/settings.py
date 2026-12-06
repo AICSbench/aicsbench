@@ -33,7 +33,7 @@ class DockerSettings(BaseModel):
         "user's UID (so workspace files stay owned by you), or 1000 when running as root.",
     )
     agent_node_version: str = Field(
-        default="22.11.0", description="Pinned Node.js added to agent images that need it."
+        default="22.23.5", description="Pinned Node.js added to agent images that need it."
     )
     build_timeout_seconds: int = Field(
         default=1800, ge=60, description="Longest a single image build may take."
