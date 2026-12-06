@@ -1,0 +1,105 @@
+{
+ "messages": [
+  {
+   "id": null,
+   "role": "user",
+   "created": 1796460444,
+   "content": [
+    {
+     "type": "text",
+     "text": "Reply with the number 2"
+    }
+   ],
+   "metadata": {
+    "userVisible": true,
+    "agentVisible": true
+   }
+  },
+  {
+   "id": "chatcmpl-mock",
+   "role": "assistant",
+   "created": 1796460444,
+   "content": [
+    {
+     "type": "toolRequest",
+     "id": "call_mock_1",
+     "toolCall": {
+      "status": "success",
+      "value": {
+       "name": "bash",
+       "arguments": {
+        "command": "echo hello > out.txt"
+       }
+      }
+     },
+     "_meta": {
+      "goose.toolCall.providerIndex": 0
+     }
+    }
+   ],
+   "metadata": {
+    "userVisible": true,
+    "agentVisible": true,
+    "inference": {
+     "provider": "openai",
+     "requestedModel": "deepseek-v4.1-flash"
+    }
+   }
+  },
+  {
+   "id": "msg_f8b0d77d-90c0-4038-a4e6-5030e47ca3c2",
+   "role": "user",
+   "created": 1796460444,
+   "content": [
+    {
+     "type": "toolResponse",
+     "id": "call_mock_1",
+     "toolResult": {
+      "status": "success",
+      "value": {
+       "resultType": "complete",
+       "content": [
+        {
+         "type": "text",
+         "text": "<trimmed>"
+        }
+       ],
+       "isError": false
+      }
+     }
+    }
+   ],
+   "metadata": {
+    "userVisible": true,
+    "agentVisible": true
+   }
+  },
+  {
+   "id": "chatcmpl-mock",
+   "role": "assistant",
+   "created": 1796460444,
+   "content": [
+    {
+     "type": "text",
+     "text": "Implemented the API."
+    }
+   ],
+   "metadata": {
+    "userVisible": true,
+    "agentVisible": true,
+    "inference": {
+     "provider": "openai",
+     "requestedModel": "deepseek-v4.1-flash"
+    }
+   }
+  }
+ ],
+ "metadata": {
+  "total_tokens": 410,
+  "input_tokens": 350,
+  "output_tokens": 60,
+  "cache_read_input_tokens": 130,
+  "cache_write_input_tokens": 0,
+  "status": "completed"
+ }
+}
