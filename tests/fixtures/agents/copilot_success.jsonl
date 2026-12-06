@@ -1,0 +1,5 @@
+{"type":"session.start","data":{"sessionId":"sess-copilot","version":1,"producer":"copilot-agent","copilotVersion":"1.0.121","startTime":"2026-12-05T05:01:16.122Z","selectedModel":"mock-model","contextTier":null,"context":{"cwd":"/workspace"},"alreadyInUse":false,"remoteSteerable":false},"id":"e1","timestamp":"2026-12-05T05:01:16.134Z","parentId":null}
+{"type":"user.message","data":{"content":"Build the API","messageId":"u1"},"id":"e2","timestamp":"2026-12-05T05:01:16.208Z","parentId":"e1"}
+{"type":"assistant.message","data":{"messageId":"m1","model":"mock-model","content":"Implemented the API.","toolRequests":[],"outputTokens":7},"id":"e3","timestamp":"2026-12-05T05:01:16.225Z","parentId":"e2"}
+{"type":"session.usage_checkpoint","data":{"totalNanoAiu":0,"totalPremiumRequests":0},"id":"e4","timestamp":"2026-12-05T05:01:16.227Z","parentId":"e3"}
+{"type":"result","timestamp":"2026-12-05T05:01:16.238Z","sessionId":"sess-copilot","exitCode":0,"usage":{"premiumRequests":0,"totalApiDurationMs":7,"sessionDurationMs":116,"codeChanges":{"linesAdded":1,"linesRemoved":0,"filesModified":["app.py"]}}}

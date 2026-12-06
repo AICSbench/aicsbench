@@ -54,6 +54,30 @@ fail the export with an error naming both.
 Submitted strings (submitter, notes, model, harness, stack) are copied
 unchanged. Escaping is the web app's job.
 
+### Custom run titles and descriptions
+
+Run pages get a title and description from their recorded harnesses, model,
+task, and results. A title set with `aicsbench run --title "..."` (or `title`
+in the experiment YAML) is saved in the run manifest, kept on resume, and
+used in place of the generated title when the submitted run is exported.
+Maintainers can override either field by editing the optional
+`run-metadata.json` at the root of `AICSbench/data`, for example:
+
+```json
+{
+  "20261127T223623Z-cfec11": {
+    "title": "Amp + GPT-6 Luna: URL Shortener API Benchmark"
+  }
+}
+```
+
+Keys must match valid runs. If present, `title` and `description` must be
+non-blank single-line plain text (up to 100 and 240 characters, respectively).
+Omitted fields use the submitted title or generated copy as applicable. Titles
+must describe only what the run tested; reserve `vs` for benchmarks with the named harnesses. This
+file is outside `submissions/`, so only maintainers can edit it. It does not
+change the run URL, result, verification tier, or append-only bundle.
+
 ## Export schema version
 
 `export.json` carries `export_schema: 1`. Removing or renaming a key bumps it;
@@ -61,7 +85,7 @@ adding a key does not. `aicsbench/web` refuses an export whose
 `export_schema` it does not support.
 
 `schema/*.schema.json` (JSON Schema draft 2020-12) are generated from the
-pydantic models in `src/ai_benchmark/site/models.py` that write the export,
+pydantic models in `src/aicsbench/site/models.py` that write the export,
 so they cannot drift from it. Every model forbids extra keys.
 
 ## How `aicsbench/web` consumes it

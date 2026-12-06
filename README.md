@@ -1,12 +1,13 @@
 # AI Coding Benchmark Platform
 
 An open-source platform that measures and compares how productive AI coding
-agents (Codex CLI, Claude Code, OpenCode, and more) are across programming
-languages and frameworks.
+agents (Codex CLI, Claude Code, OpenCode, GitHub Copilot CLI, Kilo CLI, Cursor
+CLI, Pi, Qwen Code, Goose, and more) are across programming languages and
+frameworks.
 
 > **Status: Phase 5 in progress (public results and submissions).** Trials run in Docker with the
-> built-in Claude Code, Codex CLI and OpenCode adapters
-> ([docs/agents.md](docs/agents.md)). Repair attempts, bounded parallel runs,
+> built-in CLI adapters ([docs/agents.md](docs/agents.md)). Repair attempts,
+> bounded parallel runs,
 > comparison reports, a local dashboard, submission validation and submission
 > pull requests (`aicsbench submit`), and installed language/framework version
 > recording are available, and `aicsbench site export` writes the public site's
@@ -35,10 +36,9 @@ subscription (default) or an API key. See
 pip install aicsbench
 ```
 
-If you installed from git before the rename, uninstall the old distribution
-first (`pip uninstall ai-benchmark`) — both distributions own the same
-`ai_benchmark` package and `aicsbench` command, so uninstalling the old one
-after the new install would delete the new files.
+If you installed the old `ai-benchmark` distribution from git, uninstall it
+first (`pip uninstall ai-benchmark`) to avoid conflicts with the `aicsbench`
+command and the legacy adapter import. For Python code, use `import aicsbench`.
 
 ## CLI
 
@@ -54,6 +54,7 @@ aicsbench run --agents codex,claude:<model> --task task-management-api \
 aicsbench run --agents codex:<model> --task task-management-api \
               --stacks express-latest@5.2.1,express-latest@5.3.0 --dry-run
 aicsbench run --config examples/experiment.yaml --dry-run
+aicsbench resume RUN_ID             # after a provider usage limit resets
 aicsbench results [--harness-version 0.167.2 --stack Y --mode standard --not-rate-limited ...]
 aicsbench compare --run RUN_ID --by stack [--agent codex --model gpt-6-luna]
 aicsbench compare --run RUN_ID --by stack,model
@@ -67,14 +68,17 @@ aicsbench dashboard --port 8765
 ```
 
 In results, the agent CLI is called the **harness** (`claude`, `codex`,
-`commandcode`, `opencode`, `amp`); `--by harness_version` compares the versions
-it reported, and `--by` takes up to three comma-separated dimensions. `--tasks`
-(alias `--matrix`) compares the same groups across several tasks: one column
-per task (newest version, or `<id>@<version>`), each exactly the single-task
-comparison, plus an overall success rate, coverage and mean rank per row.
+`commandcode`, `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `pi`,
+`qwen`, `goose`);
+`--by harness_version` compares the versions it reported, and `--by` takes up
+to three comma-separated dimensions.
+`--tasks` (alias `--matrix`) compares the same groups across several tasks: one
+column per task (newest version, or `<id>@<version>`), each exactly the
+single-task comparison, plus an overall success rate, coverage and mean rank
+per row.
 
 `report` and `export` estimate API-equivalent cost from the newest bundled,
-dated OpenRouter catalog snapshot in `src/ai_benchmark/pricing/`, so they work
+dated OpenRouter catalog snapshot in `src/aicsbench/pricing/`, so they work
 offline. The estimate uses OpenRouter's listed base prompt, completion and
 cache-read token rates as a fixed comparison baseline, not an official vendor
 price or an actual bill. Route, time-of-day and context-length overrides,
@@ -125,8 +129,14 @@ this stack starts from a scaffold; compare it separately from the empty-folder
 ```bash
 aicsbench run --agents codex:gpt-6-luna --task task-management-api \
               --stacks fastapi-latest,laravel13-boost,express-latest \
-              --trials 20 --auth subscription
+              --trials 20 --auth subscription \
+              --title "GPT-6 Luna: Task Management API Benchmark"
 ```
+
+`--title` is optional (one line, up to 100 characters). You can also put
+`title` in the experiment YAML; the CLI flag takes precedence. The title
+is saved when the run starts, survives `resume`, and is public if you submit
+the run. Leave it unset to let the results site generate a title.
 
 Stacks marked `@version` in `aicsbench stacks` (`express-latest`,
 `fastapi-latest` and `laravel13-boost`) take the framework version per run:
@@ -143,6 +153,14 @@ versions of one stack (`express-latest@5.2.1,express-latest@5.3.0`).
 `laravel13-boost` defaults to Laravel 13.43.0 with Boost 2.10.4 from the
 13.11.0 starter, which needs `laravel/framework` 13.17.0 or later.
 
+The `laravel-rust` stack runs Laravel for Rust 0.1.2 (beta) on Rust 1.100.1
+with PostgreSQL 18.7. It starts from the official `laravel/rust` v0.1.2
+starter app that `laravel new --rust` downloads, without the npm install
+the API tasks do not need. Its image pins `laravel-rust` with a committed
+`Cargo.lock` and prebuilds the dependencies, so setup only compiles the
+starter app. Like `laravel13-boost`, it starts from a scaffold, so compare it
+separately from the empty-folder `axum` stack.
+
 The [20-trial Luna results](docs/luna-latest-20-trials.md) record the run IDs,
 test outcomes, timing, token use, cost estimate, and differences in each
 stack's starting state. Laravel setup retries transient Composer failures
@@ -151,6 +169,28 @@ before the agent starts.
 Platform settings come from `BENCHMARK_*` environment variables (nested with
 `__`, e.g. `BENCHMARK_DOCKER__DEFAULT_MEMORY_LIMIT=8g`) or global CLI options
 such as `--results-dir`.
+
+### Resuming after a usage limit
+
+When a trial ends as `rate_limited`, the runner stops starting new trials as
+soon as it sees that result. In-flight trials finish and save their results;
+trials that never started remain pending, not failed. The CLI prints an
+incomplete summary, the run ID, and the resume command, then exits with code
+75. A nonterminal rate-limit event does not pause a run.
+
+After the quota resets, run `aicsbench resume RUN_ID` from the same checkout
+with the same results and workspace settings. Resume takes no experiment
+overrides: it uses the saved matrix, order and trial IDs, rejects changes to
+the task, initial-state template, acceptance suite or stack definitions, and
+refuses another writer for the same run. No quota polling or automatic retries
+are performed. If another trial hits a terminal limit, the run pauses again.
+
+Completed trials and their logs stay untouched. A rate-limited trial retries
+from a fresh workspace. Only its latest attempt counts toward the run's
+status, time, token, cost and quality summaries; measurements are not added
+across quota retries. Each superseded result stays under `attempts/` in the
+run's results directory and points to its original logs. Repair attempts
+within one trial execution are measured as before.
 
 ## Submitting results
 
@@ -187,11 +227,11 @@ result data is published under CC BY 4.0. The bundle format is in
 ## Layout
 
 ```
-src/ai_benchmark/
+src/aicsbench/
   cli/            Typer entry point (`aicsbench`)
   config/         Pydantic schemas: tasks, stacks, experiments, platform settings; YAML/JSON loader
   models/         Enums, metric schemas (with explicit availability), result records
-  agents/         AgentAdapter interface, registry, built-in claude/codex/commandcode/opencode/amp adapters
+  agents/         AgentAdapter interface, registry, built-in claude/codex/commandcode/agy/opencode/amp/copilot/kilo/cursor/pi/qwen/goose adapters
   environment/    ExecutionEnvironment interface, Docker implementation, per-trial workspaces
   orchestrator/   Planning (randomized, seeded), trial execution, git metrics, JUnit parsing
   dashboard.py     Loopback-only comparison dashboard
@@ -200,13 +240,19 @@ benchmarks/
   tasks/<id>/task.yaml   Benchmark task definitions
   stacks/<id>.yaml       Stack (language + framework + services) definitions
 examples/experiment.yaml Example experiment matrix
+examples/agy-api-key.yaml Example API-key experiment (Google Antigravity)
+examples/gateway-copilot-kilo.yaml Example gateway experiment (Copilot BYOK + Kilo)
+examples/cursor-api-key.yaml Example API-key experiment (Cursor CLI)
+examples/gateway-pi-qwen-goose.yaml Example gateway experiment (Pi + Qwen Code + Goose)
 tests/                   Unit tests (pytest); tests/integration needs Docker
 ```
 
 ## Extending
 
-- **New agent:** subclass `ai_benchmark.agents.AgentAdapter` and register it with
-  `@register_agent` or an `ai_benchmark.agents` entry point in your package. No core changes.
+- **New agent:** subclass `aicsbench.agents.AgentAdapter` and register it with
+  `@register_agent` or an `ai_benchmark.agents` entry point in your package. The
+  entry-point group and the legacy `from ai_benchmark.agents import AgentAdapter`
+  import still work for existing plugins. No core changes.
 - **New stack:** add `benchmarks/stacks/<id>.yaml` with a pinned image or Dockerfile, and
   `environment_notes` telling the agent where its database is.
 - **New task:** add `benchmarks/tasks/<id>/task.yaml` and an HTTP acceptance suite in

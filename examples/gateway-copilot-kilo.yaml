@@ -1,0 +1,43 @@
+# GitHub Copilot CLI and Kilo CLI through one OpenAI-compatible gateway.
+#
+# Both harnesses use the gateway's official custom-provider path:
+#   * Copilot: COPILOT_PROVIDER_* in BYOK/offline mode.
+#   * Kilo:    a generated KILO_CONFIG_CONTENT provider entry.
+#
+# The endpoint names the host environment variable that holds the key; the
+# config never contains the key's value. Replace the example base URL with your
+# gateway's OpenAI-compatible /v1 endpoint.
+#
+#   export COMMAND_CODE_API_KEY=...
+#   aicsbench run --config examples/gateway-copilot-kilo.yaml --dry-run
+#   aicsbench run --config examples/gateway-copilot-kilo.yaml
+#
+# Copilot's BYOK path runs with COPILOT_OFFLINE=true, so its web tools and
+# GitHub MCP server are disabled. Kilo runs with --pure and ignores project
+# config, so its built-in tool set is the one measured. Use the gateway's own
+# model ID if it differs from deepseek-v4.1-flash.
+task: url-shortener-api
+agents:
+  - agent: copilot
+    model: deepseek-v4.1-flash          # Copilot takes a bare model ID
+    # reasoning_effort: high            # --reasoning-effort
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+  - agent: kilo
+    model: commandcode/deepseek-v4.1-flash   # Kilo needs provider/model
+    # reasoning_effort: high            # --variant
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+stacks: [fastapi]
+trials: 1   # raise for a real experiment
+auth_mode: api_key
+tooling:
+  mode: standard
+randomize_order: true
+seed: 42
+labels:
+  purpose: gateway-copilot-kilo-smoke

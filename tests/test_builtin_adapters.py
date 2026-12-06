@@ -2,22 +2,30 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-from ai_benchmark.agents import AgentTask, default_registry
-from ai_benchmark.agents.amp import AmpAdapter
-from ai_benchmark.agents.claude_code import ClaudeCodeAdapter
-from ai_benchmark.agents.cli import CliAgentAdapter
-from ai_benchmark.agents.codex import CodexAdapter
-from ai_benchmark.agents.commandcode import CommandCodeAdapter
-from ai_benchmark.agents.opencode import OpenCodeAdapter
-from ai_benchmark.config.experiment import EndpointConfig
-from ai_benchmark.environment.base import CommandResult
-from ai_benchmark.errors import ConfigurationError
-from ai_benchmark.models import AuthMode
+from aicsbench.agents import AgentTask, default_registry
+from aicsbench.agents.agy import AgyAdapter
+from aicsbench.agents.amp import AmpAdapter
+from aicsbench.agents.claude_code import ClaudeCodeAdapter
+from aicsbench.agents.cli import CliAgentAdapter
+from aicsbench.agents.codex import CodexAdapter
+from aicsbench.agents.commandcode import CommandCodeAdapter
+from aicsbench.agents.copilot import CopilotAdapter
+from aicsbench.agents.cursor import CursorAdapter
+from aicsbench.agents.goose import GooseAdapter, split_base_url
+from aicsbench.agents.kilo import KiloAdapter
+from aicsbench.agents.opencode import OpenCodeAdapter
+from aicsbench.agents.pi import PI_MODELS_ENV, PiAdapter
+from aicsbench.agents.qwen import QwenCodeAdapter
+from aicsbench.config.experiment import EndpointConfig
+from aicsbench.environment.base import CommandResult
+from aicsbench.errors import ConfigurationError
+from aicsbench.models import AuthMode
 
 SAMPLES = Path(__file__).parent / "fixtures" / "agents"
 
@@ -44,6 +52,55 @@ class StubRunner:
         )
 
 
+class UsageFileRunner(StubRunner):
+    """A StubRunner that also serves Copilot's in-container usage file.
+
+    ``usage`` may be a callable, so a test can make the summary appear only
+    after a particular command ran (or never).
+    """
+
+    def __init__(
+        self,
+        stdout: str,
+        usage: str | Any,
+        exit_code: int = 0,
+        stderr: str = "",
+    ) -> None:
+        super().__init__(stdout, exit_code, stderr)
+        self.usage = usage
+
+    def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+        if list(command)[:2] == ["rm", "-f"]:
+            # The adapter clears a stale usage file before each attempt.
+            self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+            return CommandResult(
+                command=list(command),
+                exit_code=0,
+                stdout="",
+                stderr="",
+                duration_seconds=0.0,
+            )
+        if list(command)[:1] == ["cat"]:
+            self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+            text = self.usage() if callable(self.usage) else self.usage
+            if text is None:
+                return CommandResult(
+                    command=list(command),
+                    exit_code=1,
+                    stdout="",
+                    stderr="No such file or directory",
+                    duration_seconds=0.0,
+                )
+            return CommandResult(
+                command=list(command),
+                exit_code=0,
+                stdout=text,
+                stderr="",
+                duration_seconds=0.0,
+            )
+        return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+
 def task(tmp_path: Path, **kw: Any) -> AgentTask:
     defaults: dict[str, Any] = dict(
         trial_id="t1",
@@ -56,17 +113,48 @@ def task(tmp_path: Path, **kw: Any) -> AgentTask:
     return AgentTask(**{**defaults, **kw})
 
 
-def run(adapter: CliAgentAdapter, tmp_path: Path, sample: str, exit_code: int = 0) -> Any:
+def run(
+    adapter: CliAgentAdapter,
+    tmp_path: Path,
+    sample: str,
+    exit_code: int = 0,
+    **task_kw: Any,
+) -> Any:
     runner = StubRunner((SAMPLES / sample).read_text(), exit_code)
-    return adapter.run(task(tmp_path, model="m"), runner), runner
+    kw = {"model": "m", **task_kw}
+    return adapter.run(task(tmp_path, **kw), runner), runner
 
 
 def test_builtins_are_registered() -> None:
-    assert {"amp", "claude", "codex", "commandcode", "opencode"} <= set(default_registry.names())
+    assert {
+        "agy",
+        "amp",
+        "claude",
+        "codex",
+        "commandcode",
+        "copilot",
+        "cursor",
+        "goose",
+        "kilo",
+        "opencode",
+        "pi",
+        "qwen",
+    } <= set(default_registry.names())
 
 
 @pytest.mark.parametrize(
-    "cls", [AmpAdapter, ClaudeCodeAdapter, CodexAdapter, CommandCodeAdapter, OpenCodeAdapter]
+    "cls",
+    [
+        AmpAdapter,
+        ClaudeCodeAdapter,
+        CodexAdapter,
+        CommandCodeAdapter,
+        CopilotAdapter,
+        KiloAdapter,
+        OpenCodeAdapter,
+        PiAdapter,
+        QwenCodeAdapter,
+    ],
 )
 def test_image_layer_pins_version_and_needs_node(cls: type[CliAgentAdapter]) -> None:
     layer = cls().image_layer()
@@ -74,6 +162,68 @@ def test_image_layer_pins_version_and_needs_node(cls: type[CliAgentAdapter]) -> 
     assert "node" in layer.requires
     assert all(f"@{cls.cli_version}" in c for c in layer.install_commands)
     assert "latest" not in " ".join(layer.install_commands)
+
+
+def test_cursor_image_layer_pins_the_official_package() -> None:
+    layer = CursorAdapter().image_layer()
+    assert layer.cli_version == "2026.12.04-3564be9"
+    assert layer.requires == []
+    install = " ".join(layer.install_commands)
+    assert (
+        "https://downloads.cursor.com/lab/2026.12.04-3564be9/linux/${arch}/agent-cli-package.tar.gz"
+    ) in install
+    assert "x86_64|amd64) arch=x64" in install
+    assert "aarch64|arm64) arch=arm64" in install
+    assert (
+        "ln -sf /opt/cursor-agent/2026.12.04-3564be9/cursor-agent /usr/local/bin/agent" in install
+    )
+    assert "agent --version" in install
+    assert "latest" not in install
+
+
+def test_agy_image_layer_pins_official_linux_builds() -> None:
+    layer = AgyAdapter().image_layer()
+    assert layer.cli_version == "1.5.14"
+    assert layer.requires == []
+    install = " ".join(layer.install_commands)
+    assert "1.5.14-5302690847260672/linux-x64/cli_linux_x64.tar.gz" in install
+    assert "1.5.14-5302690847260672/linux-arm/cli_linux_arm64.tar.gz" in install
+    # Checksums published in the official linux_amd64/linux_arm64 manifests.
+    assert (
+        "83311d3f354567612dc16c1ae2ea9b503d6f6833aa4e138d39aa229da3f3bb99"
+        "b0e4d7cca0bce4796b0060d6a51d8113eb7449ed5dc0e7900bf217107ea5bff9"
+    ) in install
+    assert (
+        "c9b29bba475f63a1a80161ae93ba72b221c7a586d9851e4d0061546704bab66"
+        "d6b2760b25d716d191724fc7564f3246456ee151e28aa37af48dbcd72bdc6c463"
+    ) in install
+    assert "sha512sum -c -" in install
+    assert '"modelProvider":"gemini"' in install
+    assert '"mcp(*)"' in install
+    assert "latest" not in install
+
+
+def test_agy_is_api_key_only() -> None:
+    adapter = AgyAdapter()
+    auth = adapter.default_auth(AuthMode.API_KEY)
+    assert auth.env == ["GEMINI_API_KEY"]
+    assert auth.missing({}) == ["environment variable GEMINI_API_KEY is not set"]
+    assert auth.missing({"GEMINI_API_KEY": "x"}) == []
+    assert adapter.capabilities().supported_auth_modes == (AuthMode.API_KEY,)
+    with pytest.raises(ConfigurationError, match="subscription auth"):
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
+
+
+def test_agy_rejects_custom_endpoints_and_unknown_options(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="openrouter",
+        base_url="https://openrouter.ai/api/v1",
+        api_key_env="OPENROUTER_API_KEY",
+    )
+    with pytest.raises(ConfigurationError, match="custom endpoints"):
+        AgyAdapter().build_command(task(tmp_path, endpoint=endpoint))
+    with pytest.raises(ValueError, match="unknown agy options"):
+        AgyAdapter().validate_options({"api_key_env": "GEMINI_API_KEY"})
 
 
 @pytest.mark.parametrize(
@@ -99,6 +249,40 @@ def test_file_credentials_land_in_agent_home() -> None:
     assert codex.target == "/home/agent/.codex/auth.json"
     oc = OpenCodeAdapter().default_auth(AuthMode.SUBSCRIPTION).files[0]
     assert oc.target == "/home/agent/.local/share/opencode/auth.json"
+    kilo = KiloAdapter().default_auth(AuthMode.SUBSCRIPTION).files[0]
+    assert kilo.target == "/home/agent/.local/share/kilo/auth.json"
+
+
+def test_copilot_auth_modes() -> None:
+    adapter = CopilotAdapter()
+    assert adapter.default_auth(AuthMode.SUBSCRIPTION).env == ["COPILOT_GITHUB_TOKEN"]
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["COPILOT_PROVIDER_API_KEY"]
+    assert adapter.capabilities().supported_auth_modes == (
+        AuthMode.SUBSCRIPTION,
+        AuthMode.API_KEY,
+    )
+
+
+def test_kilo_auth_modes() -> None:
+    adapter = KiloAdapter()
+    assert (
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
+        .files[0]
+        .target.endswith("/.local/share/kilo/auth.json")
+    )
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["KILO_API_KEY"]
+    assert adapter.capabilities().supported_auth_modes == (
+        AuthMode.SUBSCRIPTION,
+        AuthMode.API_KEY,
+    )
+
+
+def test_cursor_is_api_key_only() -> None:
+    adapter = CursorAdapter()
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["CURSOR_API_KEY"]
+    assert adapter.capabilities().supported_auth_modes == (AuthMode.API_KEY,)
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
 
 
 def test_amp_auth_is_api_key_only() -> None:
@@ -149,6 +333,26 @@ def test_opencode_command(tmp_path: Path) -> None:
     assert cmd[-2:] == ["--", "Build the API"]
 
 
+def test_agy_command(tmp_path: Path) -> None:
+    cmd = AgyAdapter().build_command(
+        task(tmp_path, model="gemini-3.8-flash-medium", reasoning_effort="high")
+    )
+    assert cmd[:2] == ["agy", "--print"]
+    assert cmd[2] == "Build the API"
+    assert cmd[cmd.index("--output-format") + 1] == "stream-json"
+    assert "--dangerously-skip-permissions" in cmd
+    assert "--disable-slash-commands" in cmd
+    assert cmd[cmd.index("--mode") + 1] == "accept-edits"
+    assert cmd[cmd.index("--agent") + 1] == "default"
+    assert cmd[cmd.index("--model") + 1] == "gemini-3.8-flash-medium"
+    assert cmd[cmd.index("--effort") + 1] == "high"
+
+
+def test_agy_rejects_unknown_effort(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="reasoning efforts"):
+        AgyAdapter().build_command(task(tmp_path, reasoning_effort="ultra"))
+
+
 def test_amp_command(tmp_path: Path) -> None:
     cmd = AmpAdapter().build_command(
         task(tmp_path, model="zhipuai/glm-5.3-flash", reasoning_effort="high")
@@ -177,10 +381,179 @@ def test_amp_rejects_custom_endpoints(tmp_path: Path) -> None:
         AmpAdapter().endpoint_auth(endpoint)
 
 
+def test_copilot_command(tmp_path: Path) -> None:
+    cmd = CopilotAdapter().build_command(
+        task(tmp_path, model="gpt-6.2-sol", reasoning_effort="high")
+    )
+    assert cmd[0] == "copilot"
+    assert cmd[cmd.index("--output-format") + 1] == "json"
+    assert "--allow-all" in cmd
+    assert "--no-ask-user" in cmd
+    assert "--no-auto-update" in cmd
+    assert "--disable-builtin-mcps" in cmd
+    assert cmd[cmd.index("--usage-output-file") + 1].startswith("/tmp/aicsbench-copilot-")
+    assert cmd[cmd.index("--model") + 1] == "gpt-6.2-sol"
+    assert cmd[cmd.index("--reasoning-effort") + 1] == "high"
+    assert cmd[-2:] == ["-p", "Build the API"]
+
+
+def test_copilot_api_key_mode_needs_an_endpoint(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="BYOK"):
+        CopilotAdapter().build_command(task(tmp_path, auth_mode=AuthMode.API_KEY))
+
+
+def test_copilot_endpoint_requires_a_model(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        CopilotAdapter().build_command(
+            task(tmp_path, endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+        )
+
+
+def test_copilot_endpoint_env_and_auth(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+    )
+    adapter = CopilotAdapter()
+    task_with_endpoint = task(
+        tmp_path,
+        model="deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert adapter.endpoint_env(task_with_endpoint) == {
+        "COPILOT_OFFLINE": "true",
+        "COPILOT_PROVIDER_BASE_URL": "https://gateway.example.com/v1",
+        "COPILOT_PROVIDER_TYPE": "openai",
+        "COPILOT_PROVIDER_WIRE_API": "completions",
+        "COPILOT_PROVIDER_API_KEY_COMMAND": "printenv COMMAND_CODE_API_KEY",
+        "COPILOT_MODEL": "deepseek-v4.1-flash",
+    }
+    auth = adapter.endpoint_auth(endpoint)
+    assert auth.env == ["COMMAND_CODE_API_KEY"]
+    assert auth.env_from == {}
+
+
+def test_kilo_command(tmp_path: Path) -> None:
+    cmd = KiloAdapter().build_command(
+        task(tmp_path, model="commandcode/deepseek-v4.1-flash", reasoning_effort="high")
+    )
+    assert cmd[:6] == ["kilo", "run", "--format", "json", "--auto", "--pure"]
+    assert cmd[cmd.index("--model") + 1] == "commandcode/deepseek-v4.1-flash"
+    assert cmd[cmd.index("--variant") + 1] == "high"
+    assert cmd[-2:] == ["--", "Build the API"]
+
+
+def test_kilo_endpoint_command_and_config(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+    )
+    adapter = KiloAdapter()
+    task_with_endpoint = task(
+        tmp_path,
+        model="commandcode/deepseek-v4.1-flash",
+        reasoning_effort="high",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    cmd = adapter.build_command(task_with_endpoint)
+    assert cmd[cmd.index("--model") + 1] == "bench/deepseek-v4.1-flash"
+    env = adapter.endpoint_env(task_with_endpoint)
+    config = json.loads(env["KILO_CONFIG_CONTENT"])
+    entry = config["provider"]["bench"]
+    assert entry["npm"] == "@ai-sdk/openai-compatible"
+    assert entry["options"]["baseURL"] == "https://gateway.example.com/v1"
+    assert entry["options"]["apiKey"] == "{env:COMMAND_CODE_API_KEY}"
+    model = entry["models"]["deepseek-v4.1-flash"]
+    assert model["reasoning"] is True and model["tool_call"] is True
+    assert model["variants"]["high"] == {"reasoningEffort": "high"}
+    assert adapter.endpoint_auth(endpoint).env == ["COMMAND_CODE_API_KEY"]
+
+
+def test_kilo_rejects_a_foreign_provider_model(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="commandcode/<model>"):
+        KiloAdapter().build_command(
+            task(
+                tmp_path,
+                model="openai/gpt-6-luna",
+                endpoint=endpoint,
+                auth_mode=AuthMode.API_KEY,
+            )
+        )
+
+
+def test_kilo_rejects_an_undeclared_reasoning_effort(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="reasoning efforts"):
+        KiloAdapter().build_command(
+            task(
+                tmp_path,
+                model="commandcode/deepseek-v4.1-flash",
+                reasoning_effort="bogus",
+                endpoint=endpoint,
+                auth_mode=AuthMode.API_KEY,
+            )
+        )
+
+
+def test_cursor_command(tmp_path: Path) -> None:
+    cmd = CursorAdapter().build_command(task(tmp_path, model="composer-2.5"))
+    assert cmd[:3] == ["agent", "--print", "--output-format"]
+    assert cmd[cmd.index("--output-format") + 1] == "stream-json"
+    assert "--force" in cmd and "--trust" in cmd
+    assert cmd[cmd.index("--sandbox") + 1] == "disabled"
+    assert cmd[cmd.index("--workspace") + 1] == "/workspace"
+    assert cmd[cmd.index("--model") + 1] == "composer-2.5"
+    assert cmd[-2:] == ["--", "Build the API"]
+
+
+def test_cursor_rejects_custom_endpoints_and_reasoning_effort(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="custom model endpoints"):
+        CursorAdapter().build_command(
+            task(tmp_path, model="composer-2.5", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+        )
+    with pytest.raises(ConfigurationError, match="parameterized"):
+        CursorAdapter().build_command(task(tmp_path, reasoning_effort="high"))
+    with pytest.raises(ConfigurationError, match="custom model endpoints"):
+        CursorAdapter().endpoint_auth(endpoint)
+
+
 def test_defaults_omit_model_and_effort(tmp_path: Path) -> None:
-    for adapter in (AmpAdapter(), ClaudeCodeAdapter(), CodexAdapter(), OpenCodeAdapter()):
+    for adapter in (
+        AgyAdapter(),
+        AmpAdapter(),
+        ClaudeCodeAdapter(),
+        CodexAdapter(),
+        CopilotAdapter(),
+        CursorAdapter(),
+        KiloAdapter(),
+        OpenCodeAdapter(),
+    ):
         cmd = adapter.build_command(task(tmp_path))
         assert "--model" not in cmd and "--effort" not in cmd and "--variant" not in cmd
+    # Pi and Qwen Code are API-key harnesses, and Goose always needs a model;
+    # none of the three has a separate effort flag.
+    for adapter, model in (
+        (PiAdapter(), "m"),
+        (QwenCodeAdapter(), "m"),
+        (GooseAdapter(), "deepseek-v4.1-flash"),
+    ):
+        cmd = adapter.build_command(task(tmp_path, auth_mode=AuthMode.API_KEY, model=model))
+        assert "--effort" not in cmd and "--variant" not in cmd
 
 
 # -- parsing real output samples ------------------------------------------------------
@@ -299,6 +672,190 @@ def test_commandcode_error_retains_only_nonzero_usage(
     assert result.usage.tokens.total_tokens.value == expected
 
 
+def test_copilot_success(tmp_path: Path) -> None:
+    runner = UsageFileRunner(
+        (SAMPLES / "copilot_success.jsonl").read_text(),
+        (SAMPLES / "copilot_usage.json").read_text(),
+    )
+    result = CopilotAdapter().run(task(tmp_path, model="mock-model"), runner)
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # Copilot's inputTokens includes cache reads and writes.
+    assert tokens.input_tokens.value == 11
+    assert tokens.cached_input_tokens.value == 3
+    assert tokens.output_tokens.value == 7
+    assert not tokens.reasoning_tokens.is_available
+    assert tokens.total_tokens.value == 11 + 7
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 1
+    assert result.reported_model.value == "mock-model"
+    assert result.raw["final_message"] == "Implemented the API."
+    assert result.raw["result"]["exitCode"] == 0
+    assert result.raw["usage_file"]["modelMetrics"]["mock-model"]["usage"]["inputTokens"] == 11
+    assert result.command[-1] == "<prompt>"
+    agent_call = next(call for call in runner.calls if call["command"][0] == "copilot")
+    assert agent_call["workdir"] == "/workspace"
+    assert any(call["command"][0] == "cat" for call in runner.calls)
+
+
+def test_copilot_rate_limit(tmp_path: Path) -> None:
+    result, _ = run(CopilotAdapter(), tmp_path, "copilot_rate_limit.jsonl", exit_code=1)
+    assert result.stopped_by_rate_limit
+    assert result.error and "rate limit" in result.error.lower()
+    assert result.rate_limit_events[0].message.startswith("You have exceeded your rate limit")
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_copilot_removes_a_stale_usage_file_before_the_run(tmp_path: Path) -> None:
+    # A repair attempt reuses the container: if the new attempt stops before
+    # writing its summary, the previous attempt's file must not be read again.
+    runner = UsageFileRunner('{"type":"result","exitCode":1,"usage":{}}\n', None, exit_code=1)
+    result = CopilotAdapter().run(task(tmp_path), runner)
+    commands = [call["command"] for call in runner.calls]
+    assert commands[0][:2] == ["rm", "-f"]
+    assert any(cmd[0] == "cat" for cmd in commands)
+    assert not result.usage.tokens.input_tokens.is_available
+    assert "usage_file" not in result.raw
+
+
+def test_copilot_skips_usage_when_cleanup_fails(tmp_path: Path) -> None:
+    # If the stale summary cannot be removed, the adapter must not read it: a
+    # leftover file would otherwise be counted again for this attempt.
+    class FailingCleanupRunner(UsageFileRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+            if list(command)[:2] == ["rm", "-f"]:
+                self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+                return CommandResult(
+                    command=list(command),
+                    exit_code=1,
+                    stdout="",
+                    stderr="rm: cannot remove: Permission denied",
+                    duration_seconds=0.0,
+                )
+            return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+    runner = FailingCleanupRunner(
+        (SAMPLES / "copilot_success.jsonl").read_text(),
+        (SAMPLES / "copilot_usage.json").read_text(),
+    )
+    result = CopilotAdapter().run(task(tmp_path, model="mock-model"), runner)
+    assert result.succeeded
+    assert not any(call["command"][0] == "cat" for call in runner.calls)
+    assert not result.usage.tokens.input_tokens.is_available
+    assert "usage_file" not in result.raw
+    assert result.raw["usage_file_error"] == "could not remove the previous usage file"
+
+
+def test_copilot_failed_run_does_not_report_zero_usage(tmp_path: Path) -> None:
+    usage = json.dumps(
+        {
+            "modelMetrics": {
+                "m": {
+                    "requests": {"count": 0, "cost": 0},
+                    "usage": {
+                        "inputTokens": 0,
+                        "outputTokens": 0,
+                        "cacheReadTokens": 0,
+                        "cacheWriteTokens": 0,
+                        "reasoningTokens": 0,
+                    },
+                }
+            }
+        }
+    )
+    runner = UsageFileRunner(
+        '{"type":"result","sessionId":"s","exitCode":1,"usage":{}}\n', usage, exit_code=1
+    )
+    result = CopilotAdapter().run(task(tmp_path), runner)
+    assert not result.succeeded
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.cached_input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+
+
+def test_kilo_success(tmp_path: Path) -> None:
+    result, runner = run(KiloAdapter(), tmp_path, "kilo_success.jsonl")
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # Kilo counts cache reads outside input; the adapter adds them back.
+    assert tokens.input_tokens.value == 8 + 3
+    assert tokens.cached_input_tokens.value == 3
+    assert tokens.output_tokens.value == 7
+    assert tokens.reasoning_tokens.value == 2
+    assert tokens.total_tokens.value == (8 + 3) + 7
+    assert result.usage.cost.value == pytest.approx(0.015)
+    assert result.usage.turns.value == 1
+    assert not result.reported_model.is_available
+    assert result.raw["final_message"] == "Implemented the API."
+    assert result.command[-1] == "<prompt>"
+    assert runner.calls[0]["workdir"] == "/workspace"
+
+
+def test_kilo_rate_limit(tmp_path: Path) -> None:
+    result, _ = run(KiloAdapter(), tmp_path, "kilo_rate_limit.jsonl", exit_code=1)
+    assert result.stopped_by_rate_limit
+    assert "HTTP 429" in result.rate_limit_events[0].message
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_cursor_success(tmp_path: Path) -> None:
+    result, runner = run(CursorAdapter(), tmp_path, "cursor_success.jsonl")
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # The pinned CLI subtracts both cache buckets before emitting inputTokens,
+    # so the adapter adds them back to keep "all input, of which cached".
+    assert tokens.input_tokens.value == 100 + 40 + 10
+    assert tokens.cached_input_tokens.value == 40
+    assert tokens.output_tokens.value == 20
+    assert tokens.reasoning_tokens.value == 5
+    assert tokens.total_tokens.value == (100 + 40 + 10) + 20
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 1
+    assert result.reported_model.value == "Composer 2.5"
+    assert result.raw["final_message"] == "Implemented the API."
+    assert result.command[-1] == "<prompt>"
+    assert runner.calls[0]["workdir"] == "/workspace"
+
+
+def test_cursor_rate_limit(tmp_path: Path) -> None:
+    result, _ = run(CursorAdapter(), tmp_path, "cursor_rate_limit.jsonl", exit_code=1)
+    assert result.stopped_by_rate_limit
+    assert result.error == "Usage limit reached"
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_agy_success(tmp_path: Path) -> None:
+    result, runner = run(AgyAdapter(), tmp_path, "agy_success.jsonl")
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    assert tokens.accounting_scheme == "gemini"
+    assert tokens.input_tokens.value == 10418
+    assert tokens.cached_input_tokens.value == 8113
+    assert tokens.output_tokens.value == 589
+    assert tokens.reasoning_tokens.value == 551
+    assert tokens.total_tokens.value == 11007
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 1
+    assert "user turns" in (result.usage.turns.note or "")
+    assert not result.reported_model.is_available
+    assert result.raw["status"] == "SUCCESS"
+    assert result.raw["conversation_id"].startswith("11111111")
+    assert result.raw["init"]["agent"] == "default"
+    assert result.raw["steps"] == {
+        "total": 3,
+        "tools": ["write_to_file"],
+        "errors": 0,
+    }
+    # The prompt is not repeated in the stored command line.
+    assert "Build the API" not in result.command and "<prompt>" in result.command
+    assert runner.calls[0]["workdir"] == "/workspace"
+    assert runner.calls[0]["timeout"] == 600
+
+
 def test_amp_success(tmp_path: Path) -> None:
     result, runner = run(AmpAdapter(), tmp_path, "amp_success.jsonl")
     assert result.succeeded and result.error is None and not result.rate_limit_events
@@ -325,6 +882,99 @@ def test_amp_success(tmp_path: Path) -> None:
     assert "Build the API" not in result.command
     assert runner.calls[0]["workdir"] == "/workspace"
     assert runner.calls[0]["timeout"] == 600
+
+
+def test_agy_terminal_error(tmp_path: Path) -> None:
+    result, _ = run(AgyAdapter(), tmp_path, "agy_error.jsonl", exit_code=1)
+    assert not result.succeeded
+    assert result.error and result.error.startswith("invalid model selection")
+    assert "does-not-exist" in result.error
+    assert not result.rate_limit_events
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.cached_input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.reasoning_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+    assert not result.usage.cost.is_available
+    assert result.raw["status"] == "ERROR"
+
+
+def test_agy_absent_usage_is_unavailable_not_zero(tmp_path: Path) -> None:
+    result, _ = run(AgyAdapter(), tmp_path, "agy_absent_usage.jsonl")
+    assert result.succeeded
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.cached_input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.reasoning_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+        assert metric.value is None
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 1
+
+
+def test_agy_rate_limit_from_structured_error(tmp_path: Path) -> None:
+    runner = StubRunner(
+        (SAMPLES / "agy_rate_limit.jsonl").read_text(),
+        exit_code=3,
+        stderr=(SAMPLES / "agy_rate_limit.stderr.txt").read_text(),
+    )
+    result = AgyAdapter().run(task(tmp_path), runner)
+    assert result.stopped_by_rate_limit
+    assert "Quota exceeded" in result.rate_limit_events[0].message
+    assert not result.usage.tokens.input_tokens.is_available
+    assert result.raw["agy_error"]["error_code"] == 429
+
+
+def test_agy_structured_rate_limit_without_text_match(tmp_path: Path) -> None:
+    stdout = (
+        '{"event":"result","result":{"status":"ERROR","response":"",'
+        '"error":"structured failure","duration_seconds":0,"num_turns":1,'
+        '"usage":{"input_tokens":0,"output_tokens":0,"thinking_tokens":0,'
+        '"cache_read_tokens":0,"total_tokens":0}}}\n'
+    )
+    stderr = (
+        'AGY_ERROR: {"short_error":"structured failure",'
+        '"status":"RESOURCE_EXHAUSTED","code_kind":"grpc","retryable":true}\n'
+    )
+    runner = StubRunner(stdout, exit_code=3, stderr=stderr)
+    result = AgyAdapter().run(task(tmp_path), runner)
+    assert result.stopped_by_rate_limit
+    assert result.rate_limit_events[0].message == "structured failure"
+    assert result.raw["agy_error"]["status"] == "RESOURCE_EXHAUSTED"
+
+
+def test_agy_in_band_error_is_not_success(tmp_path: Path) -> None:
+    result, _ = run(AgyAdapter(), tmp_path, "agy_error.jsonl", exit_code=0)
+    assert result.reported_failure and not result.succeeded
+    assert result.error and "invalid model selection" in result.error
+
+
+def test_agy_missing_result_is_an_error(tmp_path: Path) -> None:
+    runner = StubRunner('{"event":"init","conversation_id":"x","init":{"cwd":"/workspace"}}\n')
+    result = AgyAdapter().run(task(tmp_path), runner)
+    assert result.error and "no terminal result event" in result.error
+    assert result.reported_failure and not result.succeeded
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_agy_stderr_replaces_missing_result_error(tmp_path: Path) -> None:
+    runner = StubRunner("", exit_code=0, stderr="Error: authentication required\n")
+    result = AgyAdapter().run(task(tmp_path), runner)
+    assert result.error == "Error: authentication required"
+    assert result.reported_failure and not result.succeeded
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_agy_provider_is_google() -> None:
+    from aicsbench.models.results import AgentRecord
+
+    assert AgentRecord.default_provider("agy", "gemini-3.8-flash-medium") == "google"
 
 
 def test_amp_result_usage_is_not_double_counted(tmp_path: Path) -> None:
@@ -378,7 +1028,16 @@ def test_amp_error_without_usage(tmp_path: Path) -> None:
 
 
 def test_garbage_output_is_unavailable_not_zero(tmp_path: Path) -> None:
-    for adapter in (AmpAdapter(), ClaudeCodeAdapter(), CodexAdapter(), OpenCodeAdapter()):
+    for adapter in (
+        AgyAdapter(),
+        AmpAdapter(),
+        ClaudeCodeAdapter(),
+        CodexAdapter(),
+        CopilotAdapter(),
+        CursorAdapter(),
+        KiloAdapter(),
+        OpenCodeAdapter(),
+    ):
         runner = StubRunner("segmentation fault\n", exit_code=139)
         result = adapter.run(task(tmp_path), runner)
         assert not result.succeeded
@@ -399,12 +1058,22 @@ def test_limit_text_in_stderr_is_detected(tmp_path: Path) -> None:
         ("2.1.323 (Claude Code)\n", "2.1.323"),
         ("codex-cli 0.167.2\n", "0.167.2"),
         ("1.19.5\n", "1.19.5"),
+        ("1.5.14\n", "1.5.14"),
         ("0.0.1795276835-g0feb0c\n", "0.0.1795276835-g0feb0c"),
+        ("7.8.40\n", "7.8.40"),
+        ("2026.12.04-3564be9\n", "2026.12.04-3564be9"),
     ],
 )
 def test_version_parsing(output: str, version: str) -> None:
     runner = StubRunner(output)
     assert ClaudeCodeAdapter().get_version(runner) == version
+
+
+def test_copilot_version_parsing_drops_the_sentence_period() -> None:
+    runner = StubRunner("GitHub Copilot CLI 1.0.121.\nRun 'copilot update' to check for updates.\n")
+    assert CopilotAdapter().get_version(runner) == "1.0.121"
+    avail = CopilotAdapter().check_availability(runner)
+    assert avail.installed and avail.version == "1.0.121" and avail.message is None
 
 
 def test_availability_flags_version_drift() -> None:
@@ -413,3 +1082,608 @@ def test_availability_flags_version_drift() -> None:
     assert avail.message and "expected 2.1.323" in avail.message
     missing = CodexAdapter().check_availability(StubRunner("", exit_code=127))
     assert not missing.installed
+
+
+# -- Pi -------------------------------------------------------------------------
+
+
+def test_pi_is_api_key_only(tmp_path: Path) -> None:
+    adapter = PiAdapter()
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["OPENAI_API_KEY"]
+    assert PiAdapter({"api_key_env": "ANTHROPIC_API_KEY"}).default_auth(AuthMode.API_KEY).env == [
+        "ANTHROPIC_API_KEY"
+    ]
+    assert adapter.capabilities().supported_auth_modes == (AuthMode.API_KEY,)
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        adapter.build_command(task(tmp_path, model="openai/gpt-6-luna"))
+
+
+def test_pi_image_layer_pins_the_npm_package() -> None:
+    layer = PiAdapter().image_layer()
+    assert layer.cli_version == "1.8.0"
+    assert layer.requires == ["node"]
+    install = " ".join(layer.install_commands)
+    # The prefix is explicit: the Alpine branch symlinks the distro npm, whose
+    # global prefix is not /opt/agent-node.
+    assert "npm install -g --prefix /opt/agent-node --no-audit --no-fund" in install
+    assert "@earendil-works/pi-coding-agent@1.8.0" in install
+    assert "sed -i '1c#!/opt/agent-node/bin/node'" in install
+    assert layer.env == {"PI_OFFLINE": "1"}
+
+
+def test_pi_command_uses_json_mode_and_disables_discovery(tmp_path: Path) -> None:
+    cmd = PiAdapter().build_command(
+        task(
+            tmp_path,
+            model="openai/gpt-6-luna",
+            reasoning_effort="high",
+            auth_mode=AuthMode.API_KEY,
+        )
+    )
+    assert cmd[:3] == ["pi", "--mode", "json"]
+    assert "--print" in cmd
+    for flag in (
+        "--no-session",
+        "--no-extensions",
+        "--no-mcp",
+        "--no-skills",
+        "--no-prompt-templates",
+        "--no-context-files",
+        "--no-approve",
+        "--offline",
+    ):
+        assert flag in cmd
+    assert "--agent-dir" not in cmd
+    # Pi's catalog offers a model under several providers; a direct run keeps
+    # the provider/model form.
+    assert cmd[cmd.index("--model") + 1] == "openai/gpt-6-luna"
+    assert cmd[cmd.index("--thinking") + 1] == "high"
+    assert cmd[-2:] == ["--", "Build the API"]
+
+
+def test_pi_endpoint_generates_models_json(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+    )
+    adapter = PiAdapter()
+    task_with_endpoint = task(
+        tmp_path,
+        model="commandcode/deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    config = adapter.provider_config(task_with_endpoint)
+    entry = config["providers"]["bench"]
+    assert entry["api"] == "openai-completions"
+    assert entry["baseUrl"] == "https://gateway.example.com/v1"
+    # Pi's documented $NAME interpolation: a variable name, never a value.
+    assert entry["apiKey"] == "$COMMAND_CODE_API_KEY"
+    model = entry["models"][0]
+    assert model["id"] == "deepseek-v4.1-flash" and model["name"] == "deepseek-v4.1-flash"
+    # No effort was requested, so the model must not be declared reasoning:
+    # Pi would otherwise default to "medium" and send reasoning_effort.
+    assert "reasoning" not in model and "thinkingLevelMap" not in model
+    cmd = adapter.build_command(task_with_endpoint)
+    assert cmd[cmd.index("--provider") + 1] == "bench"
+    # --provider pins the lookup, so the generated provider's model is bare.
+    assert cmd[cmd.index("--model") + 1] == "deepseek-v4.1-flash"
+    assert cmd[cmd.index("--agent-dir") + 1] == "/tmp/aicsbench-pi-t1"
+    # Pi's models.json reads the key by name, so it passes through unchanged.
+    assert adapter.endpoint_auth(endpoint).env == ["COMMAND_CODE_API_KEY"]
+
+
+def test_pi_endpoint_requires_a_model(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        PiAdapter().build_command(task(tmp_path, endpoint=endpoint, auth_mode=AuthMode.API_KEY))
+
+
+def test_pi_endpoint_run_writes_the_config_outside_the_agent_env(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    runner = StubRunner("")
+    PiAdapter().run(
+        task(
+            tmp_path,
+            model="commandcode/deepseek-v4.1-flash",
+            endpoint=endpoint,
+            auth_mode=AuthMode.API_KEY,
+        ),
+        runner,
+    )
+    commands = [call["command"] for call in runner.calls]
+    # 1. write models.json from an environment variable scoped to that command
+    assert commands[0][0] == "sh"
+    assert PI_MODELS_ENV in commands[0][2]
+    assert set(runner.calls[0]["env"]) == {PI_MODELS_ENV}
+    assert '"providers"' in runner.calls[0]["env"][PI_MODELS_ENV]
+    # 2. the agent run itself receives no config payload
+    agent_call = next(call for call in runner.calls if call["command"][0] == "pi")
+    assert agent_call["env"] is None
+    # 3. cleanup
+    assert commands[-1][:2] == ["rm", "-rf"]
+
+
+def test_pi_success(tmp_path: Path) -> None:
+    result, runner = run(PiAdapter(), tmp_path, "pi_success.jsonl", auth_mode=AuthMode.API_KEY)
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # Pi reports fresh input, cache reads and cache writes separately.
+    assert tokens.input_tokens.value == (60 + 160) + 40 + 90
+    assert tokens.cached_input_tokens.value == 40 + 90
+    assert tokens.output_tokens.value == 20 + 40
+    assert tokens.reasoning_tokens.value == 5 + 10
+    assert tokens.total_tokens.value == (60 + 160 + 40 + 90) + 60
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 2
+    assert result.reported_model.value == "bench/deepseek-v4.1-flash"
+    assert result.raw["final_message"] == "Implemented the API."
+    assert result.command[-1] == "<prompt>"
+    assert runner.calls[0]["workdir"] == "/workspace"
+
+
+def test_pi_error_response_is_a_failure(tmp_path: Path) -> None:
+    # JSON mode exits 0 for a failed assistant response; only the event says so.
+    result, _ = run(PiAdapter(), tmp_path, "pi_error.jsonl", auth_mode=AuthMode.API_KEY)
+    assert not result.succeeded and result.reported_failure
+    assert result.error and result.error.startswith("429:")
+    assert result.stopped_by_rate_limit
+    assert result.rate_limit_events[0].message.startswith("429:")
+    # A failed run reports zeroed usage; that is unavailable, not zero.
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_pi_aborted_run_is_a_failure(tmp_path: Path) -> None:
+    result, _ = run(PiAdapter(), tmp_path, "pi_aborted.jsonl", auth_mode=AuthMode.API_KEY)
+    assert not result.succeeded and result.reported_failure
+    assert result.error == "assistant response ended with stop reason 'aborted'"
+    assert result.raw["agent_settled"] == {"aborted": True}
+    # Tokens consumed before the abort are real and stay recorded.
+    assert result.usage.tokens.input_tokens.value == 10
+    assert result.usage.tokens.output_tokens.value == 2
+
+
+def test_pi_stderr_launch_failure_is_recorded(tmp_path: Path) -> None:
+    runner = StubRunner("", exit_code=1, stderr='Error: Model "x" is ambiguous\n')
+    result = PiAdapter().run(task(tmp_path, auth_mode=AuthMode.API_KEY), runner)
+    assert not result.succeeded
+    assert result.raw["errors"] == []
+
+
+# -- Qwen Code ------------------------------------------------------------------
+
+
+def test_qwen_auth_modes() -> None:
+    adapter = QwenCodeAdapter()
+    assert (
+        adapter.default_auth(AuthMode.SUBSCRIPTION).files[0].target
+        == "/home/agent/.qwen/oauth_creds.json"
+    )
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["OPENAI_API_KEY"]
+    renamed = QwenCodeAdapter({"api_key_env": "DASHSCOPE_API_KEY"}).default_auth(AuthMode.API_KEY)
+    assert renamed.env == []
+    assert renamed.env_from == {"OPENAI_API_KEY": "DASHSCOPE_API_KEY"}
+    assert adapter.capabilities().supported_auth_modes == (
+        AuthMode.SUBSCRIPTION,
+        AuthMode.API_KEY,
+    )
+
+
+def test_qwen_endpoint_renames_the_gateway_key() -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+    )
+    adapter = QwenCodeAdapter()
+    # Qwen Code only consults OPENAI_API_KEY for an OpenAI-compatible provider.
+    auth = adapter.endpoint_auth(endpoint)
+    assert auth.env == []
+    assert auth.env_from == {"OPENAI_API_KEY": "COMMAND_CODE_API_KEY"}
+    assert adapter.endpoint_env(task(Path("/tmp"), endpoint=endpoint)) == {}
+
+
+def test_qwen_command(tmp_path: Path) -> None:
+    cmd = QwenCodeAdapter().build_command(
+        task(tmp_path, model="deepseek-v4.1-flash", auth_mode=AuthMode.API_KEY)
+    )
+    assert cmd[:5] == ["qwen", "--bare", "--output-format", "stream-json", "--yolo"]
+    assert "--max-wall-time" in cmd
+    assert cmd[cmd.index("--auth-type") + 1] == "openai"
+    assert "--openai-base-url" not in cmd
+    assert cmd[cmd.index("--model") + 1] == "deepseek-v4.1-flash"
+    assert cmd[-2:] == ["-p", "Build the API"]
+
+
+def test_qwen_subscription_selects_the_copied_oauth_credential(tmp_path: Path) -> None:
+    # --bare ignores the saved auth selection, so the type must be explicit.
+    cmd = QwenCodeAdapter().build_command(task(tmp_path, model="qwen3.7-max"))
+    assert cmd[cmd.index("--auth-type") + 1] == "qwen-oauth"
+
+
+def test_qwen_endpoint_command(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+    )
+    cmd = QwenCodeAdapter().build_command(
+        task(tmp_path, model="deepseek-v4.1-flash", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+    )
+    assert cmd[cmd.index("--openai-base-url") + 1] == "https://gateway.example.com/v1"
+    assert cmd[cmd.index("--auth-type") + 1] == "openai"
+
+
+def test_qwen_endpoint_requires_a_model(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        QwenCodeAdapter().build_command(
+            task(tmp_path, endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+        )
+
+
+def test_qwen_success(tmp_path: Path) -> None:
+    result, runner = run(QwenCodeAdapter(), tmp_path, "qwen_success.jsonl")
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # Qwen Code's input_tokens already includes the cached prompt tokens.
+    assert tokens.input_tokens.value == 350
+    assert tokens.cached_input_tokens.value == 130
+    assert tokens.output_tokens.value == 60
+    assert tokens.total_tokens.value == 410
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 2
+    assert result.reported_model.value == "deepseek-v4.1-flash"
+    assert result.raw["final_message"] == "Implemented the API."
+    assert result.command[-1] == "<prompt>"
+
+
+def test_qwen_rate_limit_is_reported_not_retried(tmp_path: Path) -> None:
+    # Qwen Code retries 429s itself; the retry record is the only limit signal
+    # once the CLI's own wall-clock budget aborts the run.
+    runner = StubRunner(
+        (SAMPLES / "qwen_rate_limit.jsonl").read_text(),
+        exit_code=55,
+        stderr=(SAMPLES / "qwen_rate_limit.stderr.txt").read_text(),
+    )
+    result = QwenCodeAdapter().run(task(tmp_path), runner)
+    assert not result.succeeded
+    assert result.stopped_by_rate_limit
+    assert "attempt 1/10" in result.rate_limit_events[0].message
+    assert result.raw["budget_exceeded"] is True
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_qwen_failure_result_is_a_failure_even_when_it_exits_zero(tmp_path: Path) -> None:
+    runner = StubRunner(
+        '[{"type":"result","subtype":"error_during_execution","is_error":true,'
+        '"num_turns":0,"usage":{"input_tokens":0,"output_tokens":0},'
+        '"error":{"message":"Missing API key for openai auth"}}]'
+    )
+    result = QwenCodeAdapter().run(task(tmp_path), runner)
+    assert not result.succeeded and result.reported_failure
+    assert result.error == "Missing API key for openai auth"
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+
+
+# -- Goose ---------------------------------------------------------------------
+
+
+def test_goose_is_api_key_only(tmp_path: Path) -> None:
+    adapter = GooseAdapter()
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["OPENAI_API_KEY"]
+    renamed = GooseAdapter({"api_key_env": "ANTHROPIC_API_KEY"}).default_auth(AuthMode.API_KEY)
+    assert renamed.env == []
+    assert renamed.env_from == {"OPENAI_API_KEY": "ANTHROPIC_API_KEY"}
+    assert adapter.capabilities().supported_auth_modes == (AuthMode.API_KEY,)
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
+
+
+def test_goose_image_layer_pins_the_release_tarball() -> None:
+    layer = GooseAdapter().image_layer()
+    assert layer.cli_version == "1.61.1"
+    assert layer.requires == []
+    install = " ".join(layer.install_commands)
+    assert (
+        "https://github.com/aaif-goose/goose/releases/download/v1.61.1/"
+        "goose-$arch-unknown-linux-gnu.tar.gz"
+    ) in install
+    assert "x86_64|amd64) arch=x86_64" in install
+    assert "aarch64|arm64) arch=aarch64" in install
+    assert "tar -xzf /tmp/goose.tar.gz -C /tmp/goose-pkg" in install
+    assert "install -m 0755 /tmp/goose-pkg/goose /usr/local/bin/goose" in install
+    assert "goose --version" in install
+    assert "latest" not in install and "stable" not in install
+
+
+def test_goose_command_requires_a_model_and_pins_the_provider(tmp_path: Path) -> None:
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        GooseAdapter().build_command(task(tmp_path))
+    cmd = GooseAdapter().build_command(task(tmp_path, model="deepseek-v4.1-flash"))
+    assert cmd[:7] == [
+        "goose",
+        "run",
+        "--output-format",
+        "json",
+        "--no-session",
+        "--quiet",
+        "--no-profile",
+    ]
+    assert cmd[cmd.index("--with-builtin") + 1] == "developer"
+    assert cmd[cmd.index("--provider") + 1] == "openai"
+    assert cmd[cmd.index("--model") + 1] == "deepseek-v4.1-flash"
+    assert cmd[-2:] == ["-t", "Build the API"]
+
+
+def test_goose_endpoint_env_and_auth(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+    )
+    adapter = GooseAdapter()
+    task_with_endpoint = task(
+        tmp_path,
+        model="commandcode/deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert adapter.endpoint_env(task_with_endpoint) == {
+        "OPENAI_HOST": "https://gateway.example.com",
+        "OPENAI_BASE_PATH": "v1/chat/completions",
+    }
+    auth = adapter.endpoint_auth(endpoint)
+    # Goose's built-in OpenAI provider only reads OPENAI_API_KEY.
+    assert auth.env == []
+    assert auth.env_from == {"OPENAI_API_KEY": "COMMAND_CODE_API_KEY"}
+    cmd = adapter.build_command(task_with_endpoint)
+    assert cmd[cmd.index("--provider") + 1] == "openai"
+    # Goose selects the built-in OpenAI provider; the prefix is the label only.
+    assert cmd[cmd.index("--model") + 1] == "deepseek-v4.1-flash"
+
+
+@pytest.mark.parametrize(
+    ("base_url", "host", "path"),
+    [
+        ("https://gateway.example.com/v1", "https://gateway.example.com", "v1/chat/completions"),
+        ("https://gw.example.com/api/v1", "https://gw.example.com", "api/v1/chat/completions"),
+        (
+            "https://gw.example.com/v1/chat/completions",
+            "https://gw.example.com",
+            "v1/chat/completions",
+        ),
+        ("http://litellm:4000", "http://litellm:4000", "v1/chat/completions"),
+    ],
+)
+def test_goose_base_url_split(base_url: str, host: str, path: str) -> None:
+    assert split_base_url(base_url) == (host, path)
+
+
+def test_goose_endpoint_requires_a_model(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        GooseAdapter().build_command(task(tmp_path, endpoint=endpoint, auth_mode=AuthMode.API_KEY))
+
+
+def test_goose_success(tmp_path: Path) -> None:
+    result, runner = run(GooseAdapter(), tmp_path, "goose_success.json", auth_mode=AuthMode.API_KEY)
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    assert tokens.input_tokens.value == 350
+    assert tokens.cached_input_tokens.value == 130
+    assert tokens.output_tokens.value == 60
+    assert tokens.total_tokens.value == 410
+    assert not result.usage.cost.is_available
+    assert not result.usage.turns.is_available
+    assert result.reported_model.value == "deepseek-v4.1-flash"
+    assert result.raw["final_message"] == "Implemented the API."
+    assert result.raw["tool_calls"] == 1
+    assert result.command[-1] == "<prompt>"
+    assert runner.calls[0]["workdir"] == "/workspace"
+
+
+def test_goose_rate_limit(tmp_path: Path) -> None:
+    result, _ = run(
+        GooseAdapter(),
+        tmp_path,
+        "goose_rate_limit.json",
+        exit_code=1,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert not result.succeeded and result.reported_failure
+    assert result.stopped_by_rate_limit
+    assert result.rate_limit_events[0].message.startswith(
+        "Ran into this error: Rate limit exceeded"
+    )
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+
+
+def test_goose_stream_json_complete_record(tmp_path: Path) -> None:
+    # stream-json prints the messages as JSONL and totals in a `complete` record.
+    runner = StubRunner(
+        '{"type":"message","message":{"role":"assistant","content":[{"type":"text",'
+        '"text":"Implemented the API."}],"metadata":{"inference":{"provider":"openai",'
+        '"requestedModel":"deepseek-v4.1-flash"}}}}\n'
+        '{"type":"complete","total_tokens":410,"input_tokens":350,"output_tokens":60,'
+        '"cache_read_input_tokens":130,"cache_write_input_tokens":0}\n'
+    )
+    result = GooseAdapter().run(
+        task(tmp_path, auth_mode=AuthMode.API_KEY, model="deepseek-v4.1-flash"), runner
+    )
+    assert result.succeeded
+    assert result.usage.tokens.input_tokens.value == 350
+    assert result.usage.tokens.total_tokens.value == 410
+    assert result.reported_model.value == "deepseek-v4.1-flash"
+
+
+def test_qwen_stderr_retry_line_is_a_limit_without_an_event(tmp_path: Path) -> None:
+    # A budget abort can truncate the stream before the retry record is flushed.
+    runner = StubRunner(
+        '{"type":"system","subtype":"init","session_id":"s","model":"m"}\n',
+        exit_code=55,
+        stderr="Retrying in 60s (attempt 1/10): [API Error: 429 Too Many Requests]\n",
+    )
+    result = QwenCodeAdapter().run(task(tmp_path), runner)
+    assert result.stopped_by_rate_limit
+    assert "429" in result.rate_limit_events[0].message
+
+
+def test_pi_endpoint_preserves_slashes_inside_a_model_id(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="K"
+    )
+    adapter = PiAdapter()
+    # A gateway model ID may itself contain a slash; only the endpoint's own
+    # provider label is stripped.
+    labelled = task(
+        tmp_path, model="litellm/team/model-v1", endpoint=endpoint, auth_mode=AuthMode.API_KEY
+    )
+    assert adapter.command_model(labelled) == "team/model-v1"
+    assert adapter.provider_config(labelled)["providers"]["bench"]["models"][0]["id"] == (
+        "team/model-v1"
+    )
+    unlabelled = task(
+        tmp_path, model="team/model-v1", endpoint=endpoint, auth_mode=AuthMode.API_KEY
+    )
+    assert adapter.command_model(unlabelled) == "team/model-v1"
+
+
+def test_goose_endpoint_preserves_slashes_inside_a_model_id(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="K"
+    )
+    adapter = GooseAdapter()
+    labelled = task(
+        tmp_path, model="litellm/team/model-v1", endpoint=endpoint, auth_mode=AuthMode.API_KEY
+    )
+    assert adapter.command_model(labelled) == "team/model-v1"
+    unlabelled = task(
+        tmp_path, model="team/model-v1", endpoint=endpoint, auth_mode=AuthMode.API_KEY
+    )
+    assert adapter.command_model(unlabelled) == "team/model-v1"
+
+
+def test_pi_recovered_retry_is_not_a_failure(tmp_path: Path) -> None:
+    # Pi retries an assistant turn itself; an earlier failed message_end that a
+    # retry recovered from must not fail the trial.
+    stdout = (
+        '{"type":"session","id":"s"}\n'
+        '{"type":"message_end","message":{"role":"assistant","content":[],'
+        '"stopReason":"error","errorMessage":"429 Too Many Requests",'
+        '"provider":"bench","model":"m","usage":{"input":10,"output":0}}}\n'
+        '{"type":"message_end","message":{"role":"assistant",'
+        '"content":[{"type":"text","text":"Done."}],"stopReason":"stop",'
+        '"provider":"bench","model":"m","usage":{"input":20,"output":5}}}\n'
+        '{"type":"agent_settled","aborted":false}\n'
+    )
+    result = PiAdapter().run(task(tmp_path, auth_mode=AuthMode.API_KEY), StubRunner(stdout))
+    assert result.succeeded and result.error is None
+    assert not result.rate_limit_events
+    # Usage still counts both attempts.
+    assert result.usage.tokens.input_tokens.value == 30
+
+
+def test_qwen_recovered_retry_is_not_a_failure(tmp_path: Path) -> None:
+    stdout = (
+        '{"type":"system","subtype":"init","session_id":"s","model":"m"}\n'
+        '{"type":"system","subtype":"retry","data":{"reason":"retry","attempt":1,'
+        '"maxRetries":10,"delayMs":60000}}\n'
+        '{"type":"result","subtype":"success","is_error":false,"num_turns":1,'
+        '"usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}\n'
+    )
+    result = QwenCodeAdapter().run(task(tmp_path), StubRunner(stdout))
+    assert result.succeeded and result.error is None
+    # A recovered limit stays a non-fatal event; it does not pause the run.
+    assert not result.stopped_by_rate_limit
+
+
+def test_qwen_non_limit_retry_is_not_a_rate_limit(tmp_path: Path) -> None:
+    # Qwen retries model fallback and stream recovery too; only a real limit
+    # may become a rate-limit event.
+    stdout = (
+        '{"type":"system","subtype":"init","session_id":"s","model":"m"}\n'
+        '{"type":"system","subtype":"retry","data":{"reason":"fallback",'
+        '"attempt":1,"maxRetries":10,"delayMs":1000}}\n'
+    )
+    result = QwenCodeAdapter().run(
+        task(tmp_path), StubRunner(stdout, exit_code=55, stderr="Run aborted: wall-clock budget\n")
+    )
+    assert not result.succeeded
+    assert not result.rate_limit_events
+
+
+def test_goose_recovered_historical_error_is_not_a_failure(tmp_path: Path) -> None:
+    # A context-length diagnostic can remain after compaction and a successful
+    # retry; the terminal status decides the run.
+    document = {
+        "messages": [
+            {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "error",
+                        "kind": "context_length",
+                        "message": "Context length exceeded",
+                    }
+                ],
+            },
+            {"role": "assistant", "content": [{"type": "text", "text": "Done."}]},
+        ],
+        "metadata": {
+            "status": "completed",
+            "total_tokens": 10,
+            "input_tokens": 8,
+            "output_tokens": 2,
+            "cache_read_input_tokens": 0,
+        },
+    }
+    result = GooseAdapter().run(
+        task(tmp_path, auth_mode=AuthMode.API_KEY, model="m"),
+        StubRunner(json.dumps(document)),
+    )
+    assert result.succeeded and result.error is None
+    assert result.raw["diagnostics"] == ["Context length exceeded"]
+
+
+def test_pi_endpoint_declares_reasoning_only_when_an_effort_is_requested(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    adapter = PiAdapter()
+    base = task(
+        tmp_path,
+        model="commandcode/deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    # Without an effort, Pi would default the level to medium and send
+    # reasoning_effort to an endpoint model that may not reason.
+    quiet = adapter.provider_config(base)["providers"]["bench"]["models"][0]
+    assert "reasoning" not in quiet and "thinkingLevelMap" not in quiet
+    loud = adapter.provider_config(base.model_copy(update={"reasoning_effort": "high"}))[
+        "providers"
+    ]["bench"]["models"][0]
+    assert loud["reasoning"] is True
+    assert loud["thinkingLevelMap"]["high"] == "high"

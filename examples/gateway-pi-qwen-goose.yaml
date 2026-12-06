@@ -1,0 +1,48 @@
+# Pi, Qwen Code and Goose through one OpenAI-compatible gateway.
+#
+# All three harnesses use the gateway's official custom-provider path:
+#   * Pi:      a generated models.json provider (openai-completions).
+#   * Qwen:    --auth-type openai --openai-base-url, key in OPENAI_API_KEY.
+#   * Goose:   the built-in openai provider with OPENAI_HOST/OPENAI_BASE_PATH.
+#
+# The endpoint names the host environment variable that holds the key; the
+# config never contains the key's value. Replace the example base URL with your
+# gateway's OpenAI-compatible /v1 endpoint.
+#
+#   export COMMAND_CODE_API_KEY=...
+#   aicsbench run --config examples/gateway-pi-qwen-goose.yaml --dry-run
+#   aicsbench run --config examples/gateway-pi-qwen-goose.yaml
+#
+# Pi and Goose are API-key only in a trial, so this whole experiment runs with
+# auth_mode: api_key. Use the gateway's own model ID if it differs from
+# deepseek-v4.1-flash.
+task: url-shortener-api
+agents:
+  - agent: pi
+    model: commandcode/deepseek-v4.1-flash   # provider prefix is the label
+    # reasoning_effort: high                 # --thinking
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+  - agent: qwen
+    model: deepseek-v4.1-flash               # Qwen Code takes a bare model ID
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+  - agent: goose
+    model: commandcode/deepseek-v4.1-flash   # provider prefix is the label
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+stacks: [fastapi]
+trials: 1   # raise for a real experiment
+auth_mode: api_key
+tooling:
+  mode: standard
+randomize_order: true
+seed: 42
+labels:
+  purpose: gateway-pi-qwen-goose-smoke

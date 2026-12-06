@@ -72,11 +72,11 @@
         },
         {
           "path": "/runs/run-community-001/",
-          "label": "Run run-community-001"
+          "label": "Claude Code + claude-opus-5-5: Task Management REST API Benchmark"
         },
         {
           "path": "/runs/run-verified-001/",
-          "label": "Run run-verified-001"
+          "label": "Claude Code vs Codex: Task Management REST API Benchmark"
         }
       ]
     },
@@ -398,11 +398,11 @@
         },
         {
           "path": "/runs/run-community-001/",
-          "label": "Run run-community-001"
+          "label": "Claude Code + claude-opus-5-5: Task Management REST API Benchmark"
         },
         {
           "path": "/runs/run-verified-001/",
-          "label": "Run run-verified-001"
+          "label": "Claude Code vs Codex: Task Management REST API Benchmark"
         }
       ]
     },
@@ -1075,8 +1075,8 @@
     {
       "path": "/runs/run-community-001/",
       "kind": "run",
-      "title": "Run run-community-001",
-      "description": "Run run-community-001 of Task Management REST API (version 2): 2 trial(s), community result.",
+      "title": "Claude Code + claude-opus-5-5: Task Management REST API Benchmark",
+      "description": "Claude Code + claude-opus-5-5 (requested model): 0 of 2 trials passed in this Task Management REST API v2 benchmark across Laravel. Community result.",
       "params": {
         "run_id": "run-community-001",
         "task": "task-management-api",
@@ -1094,8 +1094,8 @@
     {
       "path": "/runs/run-verified-001/",
       "kind": "run",
-      "title": "Run run-verified-001",
-      "description": "Run run-verified-001 of Task Management REST API (version 2): 5 trial(s), verified.",
+      "title": "Claude Code vs Codex: Task Management REST API Benchmark",
+      "description": "Claude Code vs Codex: 4 of 5 trials passed in this Task Management REST API v2 benchmark across fastapi. Verified result.",
       "params": {
         "run_id": "run-verified-001",
         "task": "task-management-api",

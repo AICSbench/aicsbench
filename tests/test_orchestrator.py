@@ -2,14 +2,15 @@ from pathlib import Path
 
 import pytest
 
-from ai_benchmark.agents import AgentRegistry
-from ai_benchmark.config import AgentSelection, ExperimentConfig, SpecCatalog
-from ai_benchmark.config.settings import PlatformSettings
-from ai_benchmark.environment import DockerExecutionEnvironment, WorkspaceManager
-from ai_benchmark.errors import PlanningError
-from ai_benchmark.models import AuthMode
-from ai_benchmark.orchestrator import BenchmarkOrchestrator, Stopwatch
-from ai_benchmark.storage import JsonResultStore
+from aicsbench.agents import AgentRegistry
+from aicsbench.agents.agy import AgyAdapter
+from aicsbench.config import AgentSelection, ExperimentConfig, SpecCatalog
+from aicsbench.config.settings import PlatformSettings
+from aicsbench.environment import DockerExecutionEnvironment, WorkspaceManager
+from aicsbench.errors import PlanningError
+from aicsbench.models import AuthMode
+from aicsbench.orchestrator import BenchmarkOrchestrator, Stopwatch
+from aicsbench.storage import JsonResultStore
 
 from .fakes import FAKE_TOKEN_ENV, ApiKeyOnlyAdapter, FakeAdapter
 
@@ -79,7 +80,7 @@ def test_plan_rejects_unsupported_stack(settings: PlatformSettings, tmp_path: Pa
     )
     s = settings.model_copy(update={"stacks_dir": tmp_path})
     with pytest.raises(PlanningError, match="does not support"):
-        from ai_benchmark.orchestrator.plan import build_plan
+        from aicsbench.orchestrator.plan import build_plan
 
         cat = SpecCatalog(s)
         build_plan(config(stacks=["gin"]), cat.get_task("task-management-api"), cat.stacks(), "r1")
@@ -115,6 +116,27 @@ def test_preflight_checks_credentials_and_auth_support(
     assert o.plan(cfg, run_id="r1").auth_mode is AuthMode.SUBSCRIPTION
 
 
+def test_agy_preflight_selects_api_key_and_reports_missing_credentials(
+    settings: PlatformSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    o = make(settings)
+    o.registry.register(AgyAdapter)
+
+    # Subscription is rejected, not silently run as an API-key trial.
+    cfg = config(agents=[{"agent": "agy"}], trials=1)
+    errors = [i for i in o.preflight(o.plan(cfg, run_id="r1")) if i.severity == "error"]
+    assert [i.message for i in errors] == ["does not support auth mode 'subscription'"]
+
+    # API key is the supported mode; a missing host variable fails preflight.
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    cfg = config(agents=[{"agent": "agy"}], trials=1, auth_mode=AuthMode.API_KEY)
+    errors = [i for i in o.preflight(o.plan(cfg, run_id="r1")) if i.severity == "error"]
+    assert [i.message for i in errors] == ["environment variable GEMINI_API_KEY is not set"]
+
+    monkeypatch.setenv("GEMINI_API_KEY", "x")
+    assert not [i for i in o.preflight(o.plan(cfg, run_id="r1")) if i.severity == "error"]
+
+
 def test_run_refuses_when_preflight_fails(settings: PlatformSettings) -> None:
     with pytest.raises(PlanningError, match="no adapter registered"):
         make(settings).run(config())
@@ -138,7 +160,7 @@ def test_stopwatch() -> None:
 
 
 def test_container_runner_delegates_to_environment(settings: PlatformSettings) -> None:
-    from ai_benchmark.environment import ContainerCommandRunner
+    from aicsbench.environment import ContainerCommandRunner
 
     env = DockerExecutionEnvironment(settings.docker)
     assert isinstance(env.runner(object()), ContainerCommandRunner)  # type: ignore[arg-type]

@@ -1,0 +1,2 @@
+{"type": "system", "subtype": "init", "session_id": "af94a467-dd5b-4554-b559-109d2046d175", "model": "deepseek-v4.1-flash"}
+{"type": "system", "subtype": "retry", "uuid": "6d076872-429b-4296-95f3-b6f8a8fee78d", "session_id": "af94a467-dd5b-4554-b559-109d2046d175", "parent_tool_use_id": null, "data": {"reason": "retry", "attempt": 1, "maxRetries": 10, "delayMs": 60000, "discardedToolCalls": 0, "preserveText": false}}

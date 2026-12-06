@@ -13,21 +13,26 @@ from typing import Any, ClassVar
 import pytest
 from typer.testing import CliRunner
 
-from ai_benchmark.agents import AgentRegistry, AgentTask
-from ai_benchmark.agents.claude_code import ClaudeCodeAdapter
-from ai_benchmark.agents.codex import CodexAdapter
-from ai_benchmark.agents.opencode import (
+from aicsbench.agents import AgentRegistry, AgentTask
+from aicsbench.agents.claude_code import ClaudeCodeAdapter
+from aicsbench.agents.codex import CodexAdapter
+from aicsbench.agents.copilot import CopilotAdapter
+from aicsbench.agents.goose import GooseAdapter
+from aicsbench.agents.kilo import KILO_CONFIG_CONTENT, KiloAdapter
+from aicsbench.agents.opencode import (
     OPENCODE_CONFIG_CONTENT,
     OPENCODE_PROVIDER_ID,
     OpenCodeAdapter,
 )
-from ai_benchmark.cli.app import app
-from ai_benchmark.comparison import compare_trials
-from ai_benchmark.config import AgentSelection, EndpointConfig, ExperimentConfig, SpecCatalog
-from ai_benchmark.config.settings import PlatformSettings
-from ai_benchmark.environment import CommandResult
-from ai_benchmark.errors import ConfigurationError
-from ai_benchmark.models import (
+from aicsbench.agents.pi import PiAdapter
+from aicsbench.agents.qwen import QwenCodeAdapter
+from aicsbench.cli.app import app
+from aicsbench.comparison import compare_trials
+from aicsbench.config import AgentSelection, EndpointConfig, ExperimentConfig, SpecCatalog
+from aicsbench.config.settings import PlatformSettings
+from aicsbench.environment import CommandResult
+from aicsbench.errors import ConfigurationError
+from aicsbench.models import (
     AgentRecord,
     AuthMode,
     ComparisonDimension,
@@ -37,14 +42,14 @@ from ai_benchmark.models import (
     TrialStatus,
     UsageMetrics,
 )
-from ai_benchmark.orchestrator import BenchmarkOrchestrator
-from ai_benchmark.orchestrator.policy import (
+from aicsbench.orchestrator import BenchmarkOrchestrator
+from aicsbench.orchestrator.policy import (
     CUSTOM_ENDPOINT_COST_NOTE,
     REPORTED_COST_KEY,
     apply_auth_policy,
 )
-from ai_benchmark.storage import JsonResultStore
-from ai_benchmark.submission.validate import validate_bundle
+from aicsbench.storage import JsonResultStore
+from aicsbench.submission.validate import validate_bundle
 
 from .conftest import REPO_ROOT
 from .fakes import FakeAdapter, FakeEnvironment
@@ -318,11 +323,39 @@ def test_opencode_endpoint_model_must_name_the_endpoint_provider() -> None:
         )
 
 
-def test_non_opencode_endpoint_selections_keep_their_own_model_form() -> None:
-    # Only OpenCode's model form is 'provider/model': the other harnesses may
-    # run their default or a bare model ID through the gateway.
+def test_kilo_endpoint_selection_requires_a_model() -> None:
+    with pytest.raises(ValueError, match="needs a model in the form 'openrouter/<model>'"):
+        AgentSelection.model_validate({"agent": "kilo", "endpoint": endpoint_payload()})
+
+
+def test_kilo_endpoint_model_must_name_the_endpoint_provider() -> None:
+    with pytest.raises(ValueError, match="'openai'"):
+        AgentSelection.model_validate(
+            {"agent": "kilo", "model": "openai/gpt-6-luna", "endpoint": endpoint_payload()}
+        )
+
+
+def test_copilot_endpoint_selection_requires_a_model() -> None:
+    with pytest.raises(ValueError, match="needs an explicit model"):
+        AgentSelection.model_validate({"agent": "copilot", "endpoint": endpoint_payload()})
+
+
+@pytest.mark.parametrize("agent", ["pi", "qwen", "goose"])
+def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> None:
+    with pytest.raises(ValueError, match=f"a {agent} selection with an endpoint"):
+        AgentSelection.model_validate({"agent": agent, "endpoint": endpoint_payload()})
+
+
+def test_endpoint_model_form_is_required_only_for_provider_model_harnesses() -> None:
+    # Only Kilo and OpenCode require 'provider/model': the other harnesses may
+    # run a bare model ID through the gateway.
     assert AgentSelection.model_validate({"agent": "claude", "endpoint": endpoint_payload()})
     assert AgentSelection.model_validate(selection("codex", "gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("copilot", "gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("pi", "openai/gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("qwen", "gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("goose", "openai/gpt-6-luna"))
+    assert AgentSelection.model_validate({"agent": "cursor", "model": "composer-2.5"})
 
 
 def test_opencode_provider_config_rejects_a_foreign_provider_model(tmp_path: Path) -> None:
@@ -350,11 +383,29 @@ def test_claude_endpoint_mapping() -> None:
     assert auth.env_from == {"ANTHROPIC_AUTH_TOKEN": KEY_ENV}
 
 
-def test_codex_and_opencode_endpoint_auth_pass_the_variable_by_name() -> None:
-    for adapter in (CodexAdapter(), OpenCodeAdapter()):
+def test_endpoint_auth_passes_the_variable_by_name() -> None:
+    for adapter in (
+        CodexAdapter(),
+        OpenCodeAdapter(),
+        KiloAdapter(),
+        CopilotAdapter(),
+        PiAdapter(),
+    ):
         auth = adapter.endpoint_auth(ENDPOINT)
         assert auth.env == [KEY_ENV]
         assert auth.env_from == {}
+    # Goose's built-in OpenAI provider only reads OPENAI_API_KEY, so the
+    # gateway key is renamed into it.
+    goose = GooseAdapter().endpoint_auth(ENDPOINT)
+    assert goose.env == []
+    assert goose.env_from == {"OPENAI_API_KEY": KEY_ENV}
+
+
+def test_qwen_endpoint_auth_renames_the_gateway_key() -> None:
+    # Qwen Code only reads OPENAI_API_KEY for an OpenAI-compatible provider.
+    auth = QwenCodeAdapter().endpoint_auth(ENDPOINT)
+    assert auth.env == []
+    assert auth.env_from == {"OPENAI_API_KEY": KEY_ENV}
 
 
 # -- auth resolution with an explicit provider key -----------------------------
@@ -433,6 +484,21 @@ def test_resolve_auth_keeps_explicit_auth_without_an_endpoint(
     auth = orchestrator.resolve_auth(agent_selection, AuthMode.API_KEY)
     assert auth.env == ["ANTHROPIC_API_KEY"]
     assert auth.env_from == {}
+
+
+def test_resolve_auth_keeps_a_renamed_gateway_key(
+    env_settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Qwen Code reads the gateway key as OPENAI_API_KEY, which is also its
+    # default API-key variable name. The rename must survive the shadow filter,
+    # or the trial would start with no credential at all.
+    monkeypatch.setenv(KEY_ENV, MARKER)
+    orchestrator = build(env_settings, FakeEnvironment())
+    orchestrator.registry.register(QwenCodeAdapter, replace=True)
+    agent_selection = AgentSelection.model_validate(selection("qwen", "deepseek-v4.1-flash"))
+    auth = orchestrator.resolve_auth(agent_selection, AuthMode.API_KEY)
+    assert auth.env == []
+    assert auth.env_from == {"OPENAI_API_KEY": KEY_ENV}
 
 
 def test_codex_endpoint_command() -> None:
@@ -521,6 +587,87 @@ def test_opencode_endpoint_rejects_undeclared_reasoning_efforts(effort: str) -> 
         adapter.provider_config(task)
 
 
+def test_kilo_provider_config() -> None:
+    adapter = KiloAdapter()
+    task = adapter_task(
+        Path("/tmp"),
+        model="openrouter/openai/gpt-6-luna",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+    )
+    config = adapter.provider_config(task)
+    entry = config["provider"]["bench"]
+    assert entry["npm"] == "@ai-sdk/openai-compatible"
+    assert entry["options"]["baseURL"] == "https://openrouter.ai/api/v1"
+    assert entry["options"]["apiKey"] == f"{{env:{KEY_ENV}}}"
+    model = entry["models"]["openai/gpt-6-luna"]
+    assert model["reasoning"] is True and model["tool_call"] is True
+    assert model["variants"]["high"] == {"reasoningEffort": "high"}
+
+
+def test_kilo_endpoint_run_carries_the_provider_config_inline(tmp_path: Path) -> None:
+    runner = RecordingRunner(stdout='{"type": "step_finish"}')
+    task = adapter_task(
+        Path("/tmp"),
+        model="openrouter/openai/gpt-6-luna",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+        log_dir=tmp_path,
+    )
+    KiloAdapter().run(task, runner)
+    agent = next(call for call in runner.calls if call["command"][0] == "kilo")
+    assert "--model bench/openai/gpt-6-luna" in " ".join(agent["command"])
+    config = json.loads(agent["env"][KILO_CONFIG_CONTENT])
+    assert config["provider"]["bench"]["options"]["baseURL"] == ENDPOINT.base_url
+    assert MARKER not in agent["env"][KILO_CONFIG_CONTENT]
+
+
+def test_copilot_endpoint_mapping() -> None:
+    adapter = CopilotAdapter()
+    task = adapter_task(
+        Path("/tmp"),
+        model="deepseek-v4.1-flash",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert adapter.endpoint_env(task) == {
+        "COPILOT_OFFLINE": "true",
+        "COPILOT_PROVIDER_BASE_URL": "https://openrouter.ai/api/v1",
+        "COPILOT_PROVIDER_TYPE": "openai",
+        "COPILOT_PROVIDER_WIRE_API": "completions",
+        "COPILOT_PROVIDER_API_KEY_COMMAND": f"printenv {KEY_ENV}",
+        "COPILOT_MODEL": "deepseek-v4.1-flash",
+    }
+
+
+@pytest.mark.parametrize("effort", ["minimal", "low", "medium", "high", "max"])
+def test_kilo_endpoint_accepts_declared_reasoning_efforts(effort: str) -> None:
+    adapter = KiloAdapter()
+    task = adapter_task(
+        Path("/tmp"),
+        model="openrouter/openai/gpt-6-luna",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+        reasoning_effort=effort,
+    )
+    config = adapter.provider_config(task)
+    assert effort in config["provider"]["bench"]["models"]["openai/gpt-6-luna"]["variants"]
+
+
+@pytest.mark.parametrize("effort", ["xhigh", "bogus"])
+def test_kilo_endpoint_rejects_undeclared_reasoning_efforts(effort: str) -> None:
+    adapter = KiloAdapter()
+    task = adapter_task(
+        Path("/tmp"),
+        model="openrouter/openai/gpt-6-luna",
+        endpoint=ENDPOINT,
+        auth_mode=AuthMode.API_KEY,
+        reasoning_effort=effort,
+    )
+    with pytest.raises(ConfigurationError, match=effort):
+        adapter.provider_config(task)
+
+
 class RecordingRunner:
     """A CommandRunner that records every call and writes the log files."""
 
@@ -573,6 +720,19 @@ class RecordingRunner:
             ],
         ),
         (OpenCodeAdapter, ["baseURL", f"{{env:{KEY_ENV}}}"]),
+        (
+            CopilotAdapter,
+            [
+                "COPILOT_PROVIDER_BASE_URL",
+                "COPILOT_PROVIDER_API_KEY_COMMAND",
+                KEY_ENV,
+            ],
+        ),
+        (KiloAdapter, ["baseURL", f"{{env:{KEY_ENV}}}"]),
+        (PiAdapter, [f"${KEY_ENV}"]),
+        (QwenCodeAdapter, ["--openai-base-url"]),
+        # Goose takes the host and the request path separately.
+        (GooseAdapter, ["https://openrouter.ai", "api/v1/chat/completions"]),
     ],
 )
 def test_endpoint_key_value_never_leaks(
@@ -596,8 +756,6 @@ def test_endpoint_key_value_never_leaks(
     surfaces += [p.read_text(errors="replace") for p in tmp_path.rglob("*") if p.is_file()]
     surfaces.append(result.model_dump_json())
     joined = "\n".join(surfaces)
-    # Sanity: the mapping really happened, by variable name only.
-    assert "https://openrouter.ai/api/v1" in joined
     for fragment in expected:
         assert fragment in joined
     assert MARKER not in joined
@@ -1138,7 +1296,7 @@ def test_endpoint_cost_is_unavailable_with_note() -> None:
 
 @pytest.fixture
 def catalog(settings: Any) -> Any:
-    from ai_benchmark.config import SpecCatalog
+    from aicsbench.config import SpecCatalog
 
     return SpecCatalog(settings)
 
@@ -1178,8 +1336,16 @@ def test_validator_rejects_a_private_gateway_host(catalog: Any, tmp_path: Path) 
 def test_default_provider_of_direct_runs() -> None:
     assert AgentRecord.default_provider("claude", None) == "anthropic"
     assert AgentRecord.default_provider("codex", None) == "openai"
+    assert AgentRecord.default_provider("copilot", None) == "github"
+    assert AgentRecord.default_provider("cursor", None) == "cursor"
+    # Qwen Code and Goose take their provider from configuration, not the
+    # harness name, so a direct run records no provider.
+    assert AgentRecord.default_provider("qwen", "deepseek-v4.1-flash") is None
+    assert AgentRecord.default_provider("goose", "deepseek-v4.1-flash") is None
     assert AgentRecord.default_provider("opencode", "openai/gpt-6-luna") == "openai"
     assert AgentRecord.default_provider("opencode", None) is None
+    assert AgentRecord.default_provider("kilo", "commandcode/deepseek-v4.1-flash") == "commandcode"
+    assert AgentRecord.default_provider("kilo", None) is None
     assert AgentRecord.default_provider("amp", "zhipuai/glm-5.3-flash") == "zhipuai"
     # A built-in mode is a routed configuration, not a model: Amp is the provider.
     assert AgentRecord.default_provider("amp", "high") == "amp"
