@@ -18,6 +18,7 @@ from aicsbench.agents.claude_code import ClaudeCodeAdapter
 from aicsbench.agents.codex import CodexAdapter
 from aicsbench.agents.copilot import CopilotAdapter
 from aicsbench.agents.goose import GooseAdapter
+from aicsbench.agents.grok import GrokAdapter
 from aicsbench.agents.kilo import KILO_CONFIG_CONTENT, KiloAdapter
 from aicsbench.agents.opencode import (
     OPENCODE_CONFIG_CONTENT,
@@ -340,7 +341,7 @@ def test_copilot_endpoint_selection_requires_a_model() -> None:
         AgentSelection.model_validate({"agent": "copilot", "endpoint": endpoint_payload()})
 
 
-@pytest.mark.parametrize("agent", ["pi", "qwen", "goose"])
+@pytest.mark.parametrize("agent", ["grok", "pi", "qwen", "goose"])
 def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> None:
     with pytest.raises(ValueError, match=f"a {agent} selection with an endpoint"):
         AgentSelection.model_validate({"agent": agent, "endpoint": endpoint_payload()})
@@ -355,6 +356,7 @@ def test_endpoint_model_form_is_required_only_for_provider_model_harnesses() -> 
     assert AgentSelection.model_validate(selection("pi", "openai/gpt-6-luna"))
     assert AgentSelection.model_validate(selection("qwen", "gpt-6-luna"))
     assert AgentSelection.model_validate(selection("goose", "openai/gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("grok", "openai/gpt-6-luna"))
     assert AgentSelection.model_validate({"agent": "cursor", "model": "composer-2.5"})
 
 
@@ -395,6 +397,7 @@ def test_endpoint_auth_passes_the_variable_by_name() -> None:
         KiloAdapter(),
         CopilotAdapter(),
         PiAdapter(),
+        GrokAdapter(),
     ):
         auth = adapter.endpoint_auth(ENDPOINT)
         assert auth.env == [KEY_ENV]

@@ -1,0 +1,1 @@
+{"type": "error", "message": "Internal error: {\n  \"message\": \"Unauthorized (401) from http://127.0.0.1:8765/v1/chat/completions: authentication_error: bad key\\n\\n  Model:     mock-model\\n  Auth:      ApiKey\\n  Version:   1.0.104\\n  Available: grok-4.6, grok-4.5, mock-model\",\n  \"http_status\": 401\n}", "cwd": "/workspace"}

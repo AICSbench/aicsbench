@@ -5,11 +5,12 @@ the platform's pinned Node.js where the CLI needs it) and runs it once per
 trial, non-interactively, in the workspace. Flags and output formats below were
 checked against the official docs and against the pinned CLI itself (`--help`
 and its output) on 2026-11-13 (Amp on 2026-11-21, `agy` on 2026-11-22; GitHub
-Copilot CLI, Kilo CLI, Cursor CLI, Pi, Qwen Code and Goose on 2026-12-05).
-Bumping a version means re-checking this page.
+Copilot CLI, Kilo CLI, Cursor CLI, Pi, Qwen Code and Goose on 2026-12-05; Grok
+Build on 2026-12-06). Bumping a version means re-checking this page.
 
 In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
-`agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `pi`, `qwen`, `goose`)
+`agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `grok`, `pi`, `qwen`,
+`goose`)
 is the **harness**, and its pinned CLI version is the **harness version**.
 
 | | Claude Code | Codex CLI | OpenCode | Amp |
@@ -42,6 +43,16 @@ is the **harness**, and its pinned CLI version is the **harness version**.
 | Output | JSONL events | JSONL events | one JSON object (or JSONL with `stream-json`) |
 | Updates off | pinned npm install; `--offline`, `PI_OFFLINE=1` | pinned npm install | pinned tarball; no update call |
 
+| | Grok Build |
+| --- | --- |
+| Adapter name | `grok` |
+| Pinned version | Grok Build `1.0.104` (pinned Linux binary) |
+| Command | `grok --no-auto-update --output-format json --always-approve --sandbox disabled --disallowed-tools Agent,web_search,web_fetch --cwd <workdir> -p <prompt>` |
+| Model | `--model <id>` (direct) or the generated `[model.<name>]` key with an endpoint |
+| Reasoning effort | `--reasoning-effort <level>` (per-model `supports_reasoning_effort`) |
+| Output | one JSON object |
+| Updates off | pinned install; `--no-auto-update`, `[cli] auto_update = false`, `GROK_DISABLE_AUTOUPDATER=1` |
+
 Permission prompts are turned off in every CLI: the trial container is the
 execution boundary and the agent runs as a non-root user. It shares a per-trial
 network with its services and can make outbound HTTPS requests.
@@ -66,14 +77,14 @@ network with its services and can make outbound HTTPS requests.
 | Model actually used | yes when the usage file names one model; subagents are listed in the note | **unavailable** | selected model from the `system`/`init` event |
 | Usage / rate limits | `session.error` / `result` / stderr | `error` events, HTTP 429 | stderr and `result` errors |
 
-| Metric | Pi | Qwen Code | Goose |
-| --- | --- | --- | --- |
-| Input / cached / output tokens | yes, summed over assistant messages | yes, from the terminal `result` | yes, from the terminal `metadata` block |
-| Reasoning tokens | yes (`reasoning`, already inside output) | no | no |
-| Cost | only when the provider returns one (`totalFromProvider`) | **unavailable** | **unavailable** |
-| Turns | assistant turns | `num_turns` | **unavailable**: the JSON output has token totals only |
-| Model actually used | yes, from each assistant message | yes, from the `init` message | yes, from each assistant message's `inference.requestedModel` |
-| Usage / rate limits | assistant `stopReason: error`, its `errorMessage`, stderr | CLI retry records plus the budget abort (HTTP 429) | assistant `error` blocks, `metadata.status`, stderr |
+| Metric | Pi | Qwen Code | Goose | Grok Build |
+| --- | --- | --- | --- | --- |
+| Input / cached / output tokens | yes, summed over assistant messages | yes, from the terminal `result` | yes, from the terminal `metadata` block | yes, from the terminal `result` |
+| Reasoning tokens | yes (`reasoning`, already inside output) | no | no | yes (`reasoning_tokens`) |
+| Cost | only when the provider returns one (`totalFromProvider`) | **unavailable** | **unavailable** | **unavailable** for a gateway model (the CLI prices its own models only) |
+| Turns | assistant turns | `num_turns` | **unavailable**: the JSON output has token totals only | `num_turns` |
+| Model actually used | yes, from each assistant message | yes, from the `init` message | yes, from each assistant message's `inference.requestedModel` | yes, from `modelUsage` when exactly one model served the run |
+| Usage / rate limits | assistant `stopReason: error`, its `errorMessage`, stderr | CLI retry records plus the budget abort (HTTP 429) | assistant `error` blocks, `metadata.status`, stderr | the `error` object (HTTP status in its message), a non-`end_turn` `stopReason`, stderr |
 
 Notes:
 
@@ -385,6 +396,106 @@ assistant `error` block or `status: error` fails the run even when the CLI
 exits 0, and a failed run's zeroed totals are recorded as unavailable, not as
 zero usage.
 
+## xAI Grok Build (`grok`)
+
+Select `grok` (or `grok:<model>`). The trial image installs the official
+**Grok Build 1.0.104** Linux binary from xAI's published artifact for x86_64
+and ARM64, outside the agent user's home, and runs
+`grok --no-auto-update --output-format json --always-approve --sandbox
+disabled --disallowed-tools Agent,web_search,web_fetch --cwd <workdir> -p
+<prompt>`. The binary is a static PIE build with no glibc floor. Its installer
+script resolves `stable` to whatever is current, so the pinned artifact URL is
+used directly. `--always-approve` is the unattended permission mode; the trial
+container is the isolation boundary, so `--sandbox disabled` stops the CLI
+wrapping commands in its own sandbox inside that container.
+
+**Custom endpoint (BYOK).** Set `auth_mode: api_key`, give the selection an
+`endpoint` and an explicit model, and choose the wire protocol with
+`options.api_backend`:
+
+| `api_backend` | Request path | Notes |
+| --- | --- | --- |
+| `chat_completions` (default) | `/v1/chat/completions` | OpenAI Chat Completions |
+| `responses` | `/v1/responses` | OpenAI Responses |
+| `messages` | `/v1/messages` | Anthropic Messages; see the auth caveat below |
+
+The adapter writes a per-trial `$GROK_HOME/config.toml` with a
+`[model.<name>]` entry carrying `model`, `base_url`, `env_key` and
+`api_backend`, then runs `--model <name>`. `env_key` names the endpoint's
+`api_key_env`; the key is read inside the container and never written to the
+config, argv or the recorded command. See `examples/gateway-grok.yaml`.
+
+**This is not the `GROK_MODELS_BASE_URL` catalog path.** That path fetches
+`{base_url}/models` at startup and authenticates the fetch with `XAI_API_KEY`
+(or an auth-provider token) only; with no `XAI_API_KEY` it fails before any
+inference. The adapter never sets `GROK_MODELS_BASE_URL`, `[endpoints]` or
+`XAI_API_KEY`, so a gateway run needs only the endpoint's key.
+
+**The session-title call.** Grok asks a separate model for the session title,
+and that model defaults to the built-in `grok-4.6`; `-m` does not cover it. On
+a gateway that serves only its own model ID the call 404s silently (the title
+is best effort), and on one that serves several models it would bill a model
+the trial did not select. The generated config pins `[models] session_summary`
+to the same custom entry, which is the documented switch. The call's tokens
+are **not** part of the reported `usage`; the input-token note says so rather
+than adding an estimate. `[features] turn_summary = false` disables the
+per-turn dashboard summary and its title refresh, so one trial is one measured
+conversation.
+
+The generated config also sets `[models] max_retries = 1`: the CLI retries a
+failed request 15 times with backoff by default, so a dead gateway would burn
+the whole trial and look like a timeout. One retry still absorbs a transient
+error, and a real failure is reported in seconds.
+
+**Clean-room config.** `GROK_HOME` points at a per-trial directory outside the
+workspace, so the run never reads the host's `~/.grok/auth.json` or sessions.
+Project `.grok/config.toml` is not consulted for model selection (the pinned
+build only scans it for MCP servers), and the generated config disables the
+Claude/Codex/Cursor compatibility scans, the remote catalog/asset fetch,
+telemetry and the dashboard. `--disallowed-tools Agent` removes subagent
+spawning: a subagent picks a model from the catalog
+(`subagent_model_inheritance` defaults to off), so leaving it on could send
+part of a run to a provider the endpoint does not own. `web_search` and
+`web_fetch` are removed for the same reason, so a trial cannot egress beyond
+its gateway.
+
+**Auth caveat: the Messages backend sends `Authorization: Bearer`.** The
+documented Anthropic path passes the key through `extra_headers` because
+Anthropic expects `x-api-key`. The pinned build sends **both** a Bearer header
+for every backend and, for `api_backend = "messages"`, any headers listed in
+`env_http_headers`. The adapter adds `x-api-key` (from the same variable) and
+`anthropic-version` (`options.anthropic_version`, default `2023-06-01`) there,
+which is enough for a gateway that accepts `x-api-key` and ignores the Bearer
+header. A gateway that **rejects an unexpected `Authorization` header** cannot
+be used with the `messages` backend; the CLI's per-model `auth_scheme =
+"x_api_key"` key does not change the wire header in the pinned build, so the
+adapter does not set it. Use `chat_completions` or `responses` for such a
+gateway. A 401 fails the run; the CLI does not fall back to another model or
+endpoint.
+
+**Direct runs.** `auth_mode: api_key` uses `XAI_API_KEY` and the CLI's own
+model catalog. `auth_mode: subscription` copies `~/.grok/auth.json` into the
+trial's `GROK_HOME`. A fresh container cannot run the browser or device-code
+flow, so the file must already be signed in on the host; a missing or expired
+store fails the first trial with "Not signed in" rather than falling back to
+`XAI_API_KEY`.
+
+| Metric | Grok Build |
+| --- | --- |
+| Input / cached / output tokens | yes, from the terminal `result` |
+| Reasoning tokens | yes (`reasoning_tokens`, reported separately) |
+| Cost | **unavailable** for a gateway model; the CLI prices its own models only |
+| Turns | `num_turns` |
+| Model actually used | from `modelUsage` when exactly one model served the run; several are listed in the note |
+| Usage / rate limits | the `error` object (its message carries the HTTP status), a non-`end_turn` `stopReason`, stderr |
+
+Token accounting: the CLI reports `input_tokens` as uncached prompt tokens and
+keeps `cache_read_input_tokens` and `cache_creation_input_tokens` disjoint, so
+the adapter adds both back to keep "all input, of which cached". `total_tokens`
+is the CLI's reported total; a failed run's zeroed usage is recorded as
+unavailable, not as zero. The `json` format prints one indented object, not
+JSONL; the adapter parses the whole document.
+
 ## Not yet supported
 
 - MCP servers (`best_ecosystem` tooling). Claude Code runs with
@@ -414,6 +525,13 @@ zero usage.
 - Qwen Code's 120 s CLI budget: a rate limit is reported promptly, but a
   legitimate long coding run is also cut off at that point. Raise
   `options.wall_time_budget_seconds` before benchmarking longer tasks.
+- Grok Build's `messages` backend sends `Authorization: Bearer` beside the
+  `x-api-key` header the adapter adds, and the pinned build's per-model
+  `auth_scheme` does not change that. A gateway that rejects the extra Bearer
+  header needs `chat_completions` or `responses` (see above).
+- Grok Build's session-title call is billed outside the reported `usage` and is
+  pinned to the custom entry rather than removed; the CLI has no documented
+  switch that disables it.
 - Checking credentials before a trial: it would cost a model call, so a bad
   credential shows up as an `agent_error` on the first trial.
 
@@ -428,6 +546,16 @@ stream parser were checked against the pinned CLI and its documented formats.
 Docker image builds were not run in the development environment, so the
 image-layer install recipes were checked by installing the same pinned packages
 on the host.
+
+Grok Build 1.0.104 was run against the same local mock gateway with a clean
+`GROK_HOME`, no `XAI_API_KEY` and no provider egress: all three backends
+completed a real tool loop (the CLI's `run_terminal_command` created a file
+that was then read back), reported real token usage, and failed cleanly
+(exit 1, no fallback) on a 401 and on a connection error. The `messages`
+backend was additionally verified to send the added `x-api-key` header. A real
+Grok Build account was not available, so its subscription path and the CLI's
+own model catalog were not exercised live; the mock gateway has no `/v1/models`
+catalog, so the run used the generated `[model.*]` entry only.
 
 The same mock endpoint was used for Pi 1.8.0, Qwen Code 0.29.4 and Goose 1.61.1:
 each pinned CLI was installed on the host, run through its adapter, and its real

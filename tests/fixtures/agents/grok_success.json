@@ -1,0 +1,37 @@
+{
+  "text": "Done.",
+  "stopReason": "end_turn",
+  "sessionId": "01a24c37-e70d-7181-a61a-ed43f43a0be3",
+  "requestId": "c6cc1f57-eeb0-4c8f-9472-f43510ecb332",
+  "cwd": "/workspace",
+  "usage": {
+    "input_tokens": 2029,
+    "cache_read_input_tokens": 0,
+    "cache_creation_input_tokens": 0,
+    "output_tokens": 20,
+    "reasoning_tokens": 0,
+    "total_tokens": 2049,
+    "inputTokens": 2029,
+    "outputTokens": 20,
+    "cacheReadTokens": 0,
+    "cacheWriteTokens": 0
+  },
+  "num_turns": 2,
+  "modelUsage": {
+    "mock-model": {
+      "inputTokens": 2029,
+      "outputTokens": 20,
+      "cacheReadInputTokens": 0,
+      "cacheCreationInputTokens": 0,
+      "modelCalls": 2
+    }
+  },
+  "type": "result",
+  "subtype": "success",
+  "is_error": false,
+  "duration_ms": 55,
+  "duration_api_ms": 55,
+  "result": "Done.",
+  "session_id": "01a24c37-e70d-7181-a61a-ed43f43a0be3",
+  "request_id": "c6cc1f57-eeb0-4c8f-9472-f43510ecb332"
+}
