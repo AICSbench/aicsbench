@@ -20,7 +20,14 @@ _HARNESS_PROVIDERS = {
     "copilot": "github",
     "cursor": "cursor",
 }
-"""The provider a harness uses directly; a configured endpoint overrides it (task 9)."""
+"""The provider a harness uses directly; a configured endpoint overrides it (task 9).
+
+``qwen`` and ``goose`` are deliberately absent: both pick their provider from
+the selection's auth or the CLI's own configuration (Qwen Code can talk to its
+own OAuth service or to any OpenAI-compatible key; Goose takes whatever
+``--provider`` names), so a direct run's provider cannot be told from the
+harness name and model. Endpoint runs record the endpoint's provider as usual.
+"""
 
 
 class AgentRecord(BaseModel):
