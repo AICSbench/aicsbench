@@ -11,6 +11,10 @@ environment_notes: |
     pins the compiler, TypeScript, tsx, pg and @types/pg; there is no starter app.
   - Run the local compiler with npx --no-install glyph. Its offline language reference
     is available via npx --no-install glyph llms.
+  - In start.sh, use exec npx --no-install glyph run main.glyph (adjust the source path
+    if needed). This calls main; running the emitted module directly with tsx does not.
+    Verify start.sh actually serves an HTTP request before finishing; compiling alone
+    does not verify startup.
   - PostgreSQL 16 runs at postgres:5432. Use the installed pg driver with DATABASE_URL
     for persistence and to apply SQL migrations at startup. psql is not installed.
 setup_commands:
