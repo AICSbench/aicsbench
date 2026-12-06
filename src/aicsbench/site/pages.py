@@ -42,7 +42,10 @@ _HARNESS_LABELS = {
     "claude": "Claude Code",
     "codex": "Codex",
     "commandcode": "Command Code",
+    "goose": "Goose",
     "opencode": "OpenCode",
+    "pi": "Pi",
+    "qwen": "Qwen Code",
 }
 _MODEL_LABELS = {"gpt-6-luna": "GPT-6 Luna"}
 _STACK_LABELS = {

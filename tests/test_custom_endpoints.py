@@ -17,12 +17,15 @@ from aicsbench.agents import AgentRegistry, AgentTask
 from aicsbench.agents.claude_code import ClaudeCodeAdapter
 from aicsbench.agents.codex import CodexAdapter
 from aicsbench.agents.copilot import CopilotAdapter
+from aicsbench.agents.goose import GooseAdapter
 from aicsbench.agents.kilo import KILO_CONFIG_CONTENT, KiloAdapter
 from aicsbench.agents.opencode import (
     OPENCODE_CONFIG_CONTENT,
     OPENCODE_PROVIDER_ID,
     OpenCodeAdapter,
 )
+from aicsbench.agents.pi import PiAdapter
+from aicsbench.agents.qwen import QwenCodeAdapter
 from aicsbench.cli.app import app
 from aicsbench.comparison import compare_trials
 from aicsbench.config import AgentSelection, EndpointConfig, ExperimentConfig, SpecCatalog
@@ -337,12 +340,21 @@ def test_copilot_endpoint_selection_requires_a_model() -> None:
         AgentSelection.model_validate({"agent": "copilot", "endpoint": endpoint_payload()})
 
 
+@pytest.mark.parametrize("agent", ["pi", "qwen", "goose"])
+def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> None:
+    with pytest.raises(ValueError, match=f"a {agent} selection with an endpoint"):
+        AgentSelection.model_validate({"agent": agent, "endpoint": endpoint_payload()})
+
+
 def test_endpoint_model_form_is_required_only_for_provider_model_harnesses() -> None:
-    # Only Kilo and OpenCode use 'provider/model': the other harnesses may run
-    # their default or a bare model ID through the gateway.
+    # Only Kilo and OpenCode require 'provider/model': the other harnesses may
+    # run a bare model ID through the gateway.
     assert AgentSelection.model_validate({"agent": "claude", "endpoint": endpoint_payload()})
     assert AgentSelection.model_validate(selection("codex", "gpt-6-luna"))
     assert AgentSelection.model_validate(selection("copilot", "gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("pi", "openai/gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("qwen", "gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("goose", "openai/gpt-6-luna"))
     assert AgentSelection.model_validate({"agent": "cursor", "model": "composer-2.5"})
 
 
@@ -371,11 +383,29 @@ def test_claude_endpoint_mapping() -> None:
     assert auth.env_from == {"ANTHROPIC_AUTH_TOKEN": KEY_ENV}
 
 
-def test_codex_opencode_kilo_and_copilot_endpoint_auth_pass_the_variable_by_name() -> None:
-    for adapter in (CodexAdapter(), OpenCodeAdapter(), KiloAdapter(), CopilotAdapter()):
+def test_endpoint_auth_passes_the_variable_by_name() -> None:
+    for adapter in (
+        CodexAdapter(),
+        OpenCodeAdapter(),
+        KiloAdapter(),
+        CopilotAdapter(),
+        PiAdapter(),
+    ):
         auth = adapter.endpoint_auth(ENDPOINT)
         assert auth.env == [KEY_ENV]
         assert auth.env_from == {}
+    # Goose's built-in OpenAI provider only reads OPENAI_API_KEY, so the
+    # gateway key is renamed into it.
+    goose = GooseAdapter().endpoint_auth(ENDPOINT)
+    assert goose.env == []
+    assert goose.env_from == {"OPENAI_API_KEY": KEY_ENV}
+
+
+def test_qwen_endpoint_auth_renames_the_gateway_key() -> None:
+    # Qwen Code only reads OPENAI_API_KEY for an OpenAI-compatible provider.
+    auth = QwenCodeAdapter().endpoint_auth(ENDPOINT)
+    assert auth.env == []
+    assert auth.env_from == {"OPENAI_API_KEY": KEY_ENV}
 
 
 # -- auth resolution with an explicit provider key -----------------------------
@@ -454,6 +484,21 @@ def test_resolve_auth_keeps_explicit_auth_without_an_endpoint(
     auth = orchestrator.resolve_auth(agent_selection, AuthMode.API_KEY)
     assert auth.env == ["ANTHROPIC_API_KEY"]
     assert auth.env_from == {}
+
+
+def test_resolve_auth_keeps_a_renamed_gateway_key(
+    env_settings: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Qwen Code reads the gateway key as OPENAI_API_KEY, which is also its
+    # default API-key variable name. The rename must survive the shadow filter,
+    # or the trial would start with no credential at all.
+    monkeypatch.setenv(KEY_ENV, MARKER)
+    orchestrator = build(env_settings, FakeEnvironment())
+    orchestrator.registry.register(QwenCodeAdapter, replace=True)
+    agent_selection = AgentSelection.model_validate(selection("qwen", "deepseek-v4.1-flash"))
+    auth = orchestrator.resolve_auth(agent_selection, AuthMode.API_KEY)
+    assert auth.env == []
+    assert auth.env_from == {"OPENAI_API_KEY": KEY_ENV}
 
 
 def test_codex_endpoint_command() -> None:
@@ -684,6 +729,10 @@ class RecordingRunner:
             ],
         ),
         (KiloAdapter, ["baseURL", f"{{env:{KEY_ENV}}}"]),
+        (PiAdapter, [f"${KEY_ENV}"]),
+        (QwenCodeAdapter, ["--openai-base-url"]),
+        # Goose takes the host and the request path separately.
+        (GooseAdapter, ["https://openrouter.ai", "api/v1/chat/completions"]),
     ],
 )
 def test_endpoint_key_value_never_leaks(
@@ -707,8 +756,6 @@ def test_endpoint_key_value_never_leaks(
     surfaces += [p.read_text(errors="replace") for p in tmp_path.rglob("*") if p.is_file()]
     surfaces.append(result.model_dump_json())
     joined = "\n".join(surfaces)
-    # Sanity: the mapping really happened, by variable name only.
-    assert "https://openrouter.ai/api/v1" in joined
     for fragment in expected:
         assert fragment in joined
     assert MARKER not in joined
@@ -1291,6 +1338,10 @@ def test_default_provider_of_direct_runs() -> None:
     assert AgentRecord.default_provider("codex", None) == "openai"
     assert AgentRecord.default_provider("copilot", None) == "github"
     assert AgentRecord.default_provider("cursor", None) == "cursor"
+    # Qwen Code and Goose take their provider from configuration, not the
+    # harness name, so a direct run records no provider.
+    assert AgentRecord.default_provider("qwen", "deepseek-v4.1-flash") is None
+    assert AgentRecord.default_provider("goose", "deepseek-v4.1-flash") is None
     assert AgentRecord.default_provider("opencode", "openai/gpt-6-luna") == "openai"
     assert AgentRecord.default_provider("opencode", None) is None
     assert AgentRecord.default_provider("kilo", "commandcode/deepseek-v4.1-flash") == "commandcode"

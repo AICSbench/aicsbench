@@ -5,12 +5,12 @@ the platform's pinned Node.js where the CLI needs it) and runs it once per
 trial, non-interactively, in the workspace. Flags and output formats below were
 checked against the official docs and against the pinned CLI itself (`--help`
 and its output) on 2026-11-13 (Amp on 2026-11-21, `agy` on 2026-11-22; GitHub
-Copilot CLI, Kilo CLI and Cursor CLI on 2026-12-05). Bumping a version means
-re-checking this page.
+Copilot CLI, Kilo CLI, Cursor CLI, Pi, Qwen Code and Goose on 2026-12-05).
+Bumping a version means re-checking this page.
 
 In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
-`agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`) is the **harness**, and
-its pinned CLI version is the **harness version**.
+`agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `pi`, `qwen`, `goose`)
+is the **harness**, and its pinned CLI version is the **harness version**.
 
 | | Claude Code | Codex CLI | OpenCode | Amp |
 | --- | --- | --- | --- | --- |
@@ -31,6 +31,16 @@ its pinned CLI version is the **harness version**.
 | Reasoning effort | `--reasoning-effort <level>` | `--variant <variant>` (provider-specific) | parameterized `--model` only (for example `model[effort=high]`) |
 | Output | JSONL events plus a JSON usage file | JSONL events | JSONL events |
 | Updates off | `COPILOT_AUTO_UPDATE=false`, `--no-auto-update` | `KILO_DISABLE_AUTOUPDATE` | pinned install; no update call |
+
+| | Pi | Qwen Code | Goose |
+| --- | --- | --- | --- |
+| Adapter name | `pi` | `qwen` | `goose` |
+| Pinned version | `@earendil-works/pi-coding-agent@1.8.0` | `@qwen-code/qwen-code@0.29.4` | Goose CLI `1.61.1` (pinned release tarball) |
+| Command | `pi --mode json --print --no-session --no-extensions --no-mcp --no-skills --no-prompt-templates --no-context-files --no-approve --offline` | `qwen --bare --output-format stream-json --yolo --max-wall-time 120s` | `goose run --output-format json --no-session --quiet --no-profile --with-builtin developer` |
+| Model | `--model <provider>/<model>` (direct) or the endpoint's bare ID with `--provider bench` | `--model <id>` | `--model <id>` (always required) |
+| Reasoning effort | `--thinking off\|minimal\|low\|medium\|high\|xhigh\|max` | none (per-model provider config) | none |
+| Output | JSONL events | JSONL events | one JSON object (or JSONL with `stream-json`) |
+| Updates off | pinned npm install; `--offline`, `PI_OFFLINE=1` | pinned npm install | pinned tarball; no update call |
 
 Permission prompts are turned off in every CLI: the trial container is the
 execution boundary and the agent runs as a non-root user. It shares a per-trial
@@ -55,6 +65,15 @@ network with its services and can make outbound HTTPS requests.
 | Turns | model calls (`requests.count`) | model steps | model calls |
 | Model actually used | yes when the usage file names one model; subagents are listed in the note | **unavailable** | selected model from the `system`/`init` event |
 | Usage / rate limits | `session.error` / `result` / stderr | `error` events, HTTP 429 | stderr and `result` errors |
+
+| Metric | Pi | Qwen Code | Goose |
+| --- | --- | --- | --- |
+| Input / cached / output tokens | yes, summed over assistant messages | yes, from the terminal `result` | yes, from the terminal `metadata` block |
+| Reasoning tokens | yes (`reasoning`, already inside output) | no | no |
+| Cost | only when the provider returns one (`totalFromProvider`) | **unavailable** | **unavailable** |
+| Turns | assistant turns | `num_turns` | **unavailable**: the JSON output has token totals only |
+| Model actually used | yes, from each assistant message | yes, from the `init` message | yes, from each assistant message's `inference.requestedModel` |
+| Usage / rate limits | assistant `stopReason: error`, its `errorMessage`, stderr | CLI retry records plus the budget abort (HTTP 429) | assistant `error` blocks, `metadata.status`, stderr |
 
 Notes:
 
@@ -267,13 +286,113 @@ unavailable. Turns are model calls. The selected model is taken from the
 `system`/`init` event; filtering results by the requested ID still selects the
 trial.
 
+## Pi
+
+Select `pi` (or `pi:<provider>/<model>` for a direct run). The trial image
+installs `@earendil-works/pi-coding-agent@1.8.0` and runs it with
+`--mode json --print`, so the run is one-shot and stdout is a JSONL event
+stream. `--no-session`, `--no-extensions`, `--no-mcp`, `--no-skills`,
+`--no-prompt-templates`, `--no-context-files` and `--no-approve` keep a
+workspace's Pi packages, skills, templates, `AGENTS.md` and trust-gated project
+config out of the measured run; `--offline` (`PI_OFFLINE=1` in the image) stops
+the catalog refresh.
+
+Auth is API-key only in a trial: set the provider's own variable (for example
+`ANTHROPIC_API_KEY`, `OPENAI_API_KEY` or `OPENROUTER_API_KEY`) and run with
+`auth_mode: api_key`. A direct run must name `provider/model`, because Pi's
+catalog offers the same model under several providers and a bare ID fails as
+ambiguous.
+
+**Custom endpoint.** The adapter writes a `models.json` under a per-trial
+`--agent-dir` with an `openai-completions` provider at the endpoint's
+`baseUrl` and `apiKey: "$<api_key_env>"` (Pi's documented environment
+interpolation, so the file names the variable and never holds the value), then
+runs `--provider bench --model <bare id>`. The config is written from an
+environment variable scoped to that one command and removed after the run. See
+`examples/gateway-pi-qwen-goose.yaml`.
+
+Pi's JSON mode exits 0 even when the assistant response fails, is aborted or is
+cut off at the output limit, so the adapter fails the run on the terminal
+`stopReason` and on `agent_settled.aborted`, and reports the CLI's own
+`errorMessage` (for example a 429) as the error. `usage.input` is fresh prompt
+tokens: the adapter adds `cacheRead` and `cacheWrite` back to keep "all input,
+of which cached", and does not add `reasoning` to output again because Pi
+already includes it. Cost is reported only when the provider returns one
+(`totalFromProvider`), otherwise it is unavailable.
+
+## Qwen Code
+
+Select `qwen` (or `qwen:<model>`). The trial image installs
+`@qwen-code/qwen-code@0.29.4` and runs
+`qwen --bare --output-format stream-json --yolo --max-wall-time 120s -p
+<prompt>`. `--bare` skips implicit discovery, so a generated project's
+`.qwen/settings.json`, `QWEN.md`, extensions, skills, MCP servers, hooks and
+memory features cannot redirect the provider or key; the user's
+`modelProviders` still load. `--yolo` auto-approves tools, and the trial
+container is the isolation boundary.
+
+Subscription runs copy `~/.qwen/oauth_creds.json`. API-key runs use
+`OPENAI_API_KEY` (the adapter's `options.api_key_env` changes which host
+variable is read, and it is renamed into `OPENAI_API_KEY` for the CLI).
+
+**Custom endpoint.** `--auth-type openai --openai-base-url <base_url>` points
+Qwen Code at the gateway, and the adapter renames the endpoint's key into
+`OPENAI_API_KEY`, the only variable its OpenAI-compatible provider reads. The
+base URL is not a secret and travels in argv; the key never does. See
+`examples/gateway-pi-qwen-goose.yaml`.
+
+Qwen Code retries 429/529 with exponential backoff (10 attempts, 60 s first
+delay), so a rate limit can outlast a trial. The adapter bounds the CLI with
+`--max-wall-time 120s`; the CLI's retry record and budget abort then name the
+limit, and the adapter reports it as a fatal limit event instead of a timeout.
+A coding trial that legitimately needs longer should raise
+`QWEN_WALL_TIME_BUDGET_SECONDS` in the adapter rather than drop the bound.
+`usage.input_tokens` already includes the cached prompt tokens, so the counts
+need no adjustment; cost is unavailable.
+
+## Goose
+
+Select `goose` (or `goose:<model>`). The trial image installs Goose CLI
+**1.61.1** from the official release tarball (pinned tag, never `stable`, which
+moves) and runs `goose run --output-format json --no-session --quiet
+--no-profile --with-builtin developer -t <prompt>`. `--quiet` keeps the banner
+off stdout, `--no-session` writes no session file, `--no-profile` ignores the
+user's default extensions, and `--with-builtin developer` gives the run the
+same file and shell tool set the other harnesses get.
+
+`--provider` and `--model` are always passed: Goose has no default model and
+refuses to start without one.
+
+Auth is API-key only in a trial. Goose's subscription providers (ChatGPT Codex,
+GitHub Copilot) authenticate with a device flow and store tokens in the system
+keyring or `secrets.yaml`; neither is documented for a fresh, non-interactive
+container, so the adapter does not copy them. Set `OPENAI_API_KEY` (or the
+provider's variable via the adapter's `options.api_key_env`, which is renamed
+into `OPENAI_API_KEY` for the CLI).
+
+**Custom endpoint.** Goose's built-in `openai` provider takes any
+OpenAI-compatible gateway: the adapter sets `OPENAI_HOST` to the base URL's
+host and `OPENAI_BASE_PATH` to the request path (the `/v1` convention maps to
+Goose's default `v1/chat/completions`), selects `--provider openai`, and passes
+the bare model ID. The key stays in `OPENAI_API_KEY`. See
+`examples/gateway-pi-qwen-goose.yaml`.
+
+The terminal `metadata` block carries `input_tokens`, `output_tokens`,
+`cache_read_input_tokens`, `total_tokens` and `status`; `input_tokens` already
+includes the cached prompt tokens. Cost and turn count are unavailable. An
+assistant `error` block or `status: error` fails the run even when the CLI
+exits 0, and a failed run's zeroed totals are recorded as unavailable, not as
+zero usage.
+
 ## Not yet supported
 
 - MCP servers (`best_ecosystem` tooling). Claude Code runs with
   `--strict-mcp-config`, so no MCP server is loaded in any mode yet. `agy`
   denies all MCP tools with `mcp(*)`. Copilot disables its built-in MCP
-  servers, Kilo runs with `--pure`, and Cursor's standard setup passes no MCP
-  configuration; none of the new adapters configures an MCP server.
+  servers, Kilo runs with `--pure`, Cursor's standard setup passes no MCP
+  configuration, Pi runs with `--no-mcp`, Qwen Code with `--bare` (which skips
+  MCP servers), and Goose with `--no-profile` plus only the `developer` builtin;
+  none of the new adapters configures an MCP server.
 - Copilot's BYOK path runs in offline mode, which disables its web tools and
   GitHub MCP server. Direct Copilot runs use a GitHub token; the interactive
   `copilot login` store is not copied into a trial.
@@ -287,6 +406,13 @@ trial.
   container has no supported headless credential path (see above). Custom
   endpoints and remote agents are also out of scope; this adapter is API-key
   only.
+- Pi and Goose subscription auth: Pi stores provider logins in `auth.json` and
+  Goose keeps subscription tokens in the keyring or `secrets.yaml`; neither
+  store is documented for a fresh, non-interactive container. Both adapters are
+  API-key only and do not copy an undocumented file.
+- Qwen Code's 120 s CLI budget: a rate limit is reported promptly, but a
+  legitimate long coding run is also cut off at that point. Raise
+  `QWEN_WALL_TIME_BUDGET_SECONDS` before benchmarking longer tasks.
 - Checking credentials before a trial: it would cost a model call, so a bad
   credential shows up as an `agent_error` on the first trial.
 
@@ -301,3 +427,11 @@ stream parser were checked against the pinned CLI and its documented formats.
 Docker image builds were not run in the development environment, so the
 image-layer install recipes were checked by installing the same pinned packages
 on the host.
+
+The same mock endpoint was used for Pi 1.8.0, Qwen Code 0.29.4 and Goose 1.61.1:
+each pinned CLI was installed on the host, run through its adapter, and its real
+stdout/stderr captured as the fixtures the tests parse (success, a 429, and for
+Pi an aborted response). That verifies the command line, endpoint mapping,
+parsing and metric normalisation. It does not replace a live `url-shortener-api`
+smoke trial on a real Command Code account with Docker: the image-layer builds
+and the full agent loop on the benchmark stacks were not run here.

@@ -1,0 +1,43 @@
+{
+ "messages": [
+  {
+   "id": null,
+   "role": "user",
+   "created": 1796460464,
+   "content": [
+    {
+     "type": "text",
+     "text": "Reply with the number 2"
+    }
+   ],
+   "metadata": {
+    "userVisible": true,
+    "agentVisible": true
+   }
+  },
+  {
+   "id": "msg_bb536330-02da-4623-b2ab-18c1c2e06c5d",
+   "role": "assistant",
+   "created": 1796460472,
+   "content": [
+    {
+     "type": "error",
+     "kind": "other",
+     "message": "Ran into this error: Rate limit exceeded: 429 Too Many Requests: quota exceeded.\n\nPlease retry if you think this is a transient or recoverable error."
+    }
+   ],
+   "metadata": {
+    "userVisible": true,
+    "agentVisible": false
+   }
+  }
+ ],
+ "metadata": {
+  "total_tokens": 0,
+  "input_tokens": 0,
+  "output_tokens": 0,
+  "cache_read_input_tokens": 0,
+  "cache_write_input_tokens": 0,
+  "status": "error"
+ }
+}
