@@ -332,7 +332,8 @@ memory features cannot redirect the provider or key; the user's
 container is the isolation boundary.
 
 Subscription runs copy `~/.qwen/oauth_creds.json`. API-key runs use
-`OPENAI_API_KEY` (`auth.api_key_env` overrides the name).
+`OPENAI_API_KEY` (the adapter's `options.api_key_env` changes which host
+variable is read, and it is renamed into `OPENAI_API_KEY` for the CLI).
 
 **Custom endpoint.** `--auth-type openai --openai-base-url <base_url>` points
 Qwen Code at the gateway, and the adapter renames the endpoint's key into
@@ -366,7 +367,8 @@ Auth is API-key only in a trial. Goose's subscription providers (ChatGPT Codex,
 GitHub Copilot) authenticate with a device flow and store tokens in the system
 keyring or `secrets.yaml`; neither is documented for a fresh, non-interactive
 container, so the adapter does not copy them. Set `OPENAI_API_KEY` (or the
-provider's variable via `auth.api_key_env`).
+provider's variable via the adapter's `options.api_key_env`, which is renamed
+into `OPENAI_API_KEY` for the CLI).
 
 **Custom endpoint.** Goose's built-in `openai` provider takes any
 OpenAI-compatible gateway: the adapter sets `OPENAI_HOST` to the base URL's

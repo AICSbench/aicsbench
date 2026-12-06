@@ -390,11 +390,15 @@ def test_endpoint_auth_passes_the_variable_by_name() -> None:
         KiloAdapter(),
         CopilotAdapter(),
         PiAdapter(),
-        GooseAdapter(),
     ):
         auth = adapter.endpoint_auth(ENDPOINT)
         assert auth.env == [KEY_ENV]
         assert auth.env_from == {}
+    # Goose's built-in OpenAI provider only reads OPENAI_API_KEY, so the
+    # gateway key is renamed into it.
+    goose = GooseAdapter().endpoint_auth(ENDPOINT)
+    assert goose.env == []
+    assert goose.env_from == {"OPENAI_API_KEY": KEY_ENV}
 
 
 def test_qwen_endpoint_auth_renames_the_gateway_key() -> None:

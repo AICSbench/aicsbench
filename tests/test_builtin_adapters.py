@@ -1159,12 +1159,17 @@ def test_pi_endpoint_generates_models_json(tmp_path: Path) -> None:
     assert entry["baseUrl"] == "https://gateway.example.com/v1"
     # Pi's documented $NAME interpolation: a variable name, never a value.
     assert entry["apiKey"] == "$COMMAND_CODE_API_KEY"
-    assert entry["models"] == [{"id": "deepseek-v4.1-flash", "name": "deepseek-v4.1-flash"}]
+    model = entry["models"][0]
+    assert model["id"] == "deepseek-v4.1-flash" and model["name"] == "deepseek-v4.1-flash"
+    # A requested thinking level must not be clamped away by the declaration.
+    assert model["reasoning"] is True
+    assert model["thinkingLevelMap"]["high"] == "high"
     cmd = adapter.build_command(task_with_endpoint)
     assert cmd[cmd.index("--provider") + 1] == "bench"
     # --provider pins the lookup, so the generated provider's model is bare.
     assert cmd[cmd.index("--model") + 1] == "deepseek-v4.1-flash"
     assert cmd[cmd.index("--agent-dir") + 1] == "/tmp/aicsbench-pi-t1"
+    # Pi's models.json reads the key by name, so it passes through unchanged.
     assert adapter.endpoint_auth(endpoint).env == ["COMMAND_CODE_API_KEY"]
 
 
@@ -1259,9 +1264,9 @@ def test_qwen_auth_modes() -> None:
         == "/home/agent/.qwen/oauth_creds.json"
     )
     assert adapter.default_auth(AuthMode.API_KEY).env == ["OPENAI_API_KEY"]
-    assert QwenCodeAdapter({"api_key_env": "DASHSCOPE_API_KEY"}).default_auth(
-        AuthMode.API_KEY
-    ).env == ["DASHSCOPE_API_KEY"]
+    renamed = QwenCodeAdapter({"api_key_env": "DASHSCOPE_API_KEY"}).default_auth(AuthMode.API_KEY)
+    assert renamed.env == []
+    assert renamed.env_from == {"OPENAI_API_KEY": "DASHSCOPE_API_KEY"}
     assert adapter.capabilities().supported_auth_modes == (
         AuthMode.SUBSCRIPTION,
         AuthMode.API_KEY,
@@ -1292,6 +1297,12 @@ def test_qwen_command(tmp_path: Path) -> None:
     assert "--openai-base-url" not in cmd
     assert cmd[cmd.index("--model") + 1] == "deepseek-v4.1-flash"
     assert cmd[-2:] == ["-p", "Build the API"]
+
+
+def test_qwen_subscription_selects_the_copied_oauth_credential(tmp_path: Path) -> None:
+    # --bare ignores the saved auth selection, so the type must be explicit.
+    cmd = QwenCodeAdapter().build_command(task(tmp_path, model="qwen3.7-max"))
+    assert cmd[cmd.index("--auth-type") + 1] == "qwen-oauth"
 
 
 def test_qwen_endpoint_command(tmp_path: Path) -> None:
@@ -1372,9 +1383,9 @@ def test_qwen_failure_result_is_a_failure_even_when_it_exits_zero(tmp_path: Path
 def test_goose_is_api_key_only(tmp_path: Path) -> None:
     adapter = GooseAdapter()
     assert adapter.default_auth(AuthMode.API_KEY).env == ["OPENAI_API_KEY"]
-    assert GooseAdapter({"api_key_env": "ANTHROPIC_API_KEY"}).default_auth(
-        AuthMode.API_KEY
-    ).env == ["ANTHROPIC_API_KEY"]
+    renamed = GooseAdapter({"api_key_env": "ANTHROPIC_API_KEY"}).default_auth(AuthMode.API_KEY)
+    assert renamed.env == []
+    assert renamed.env_from == {"OPENAI_API_KEY": "ANTHROPIC_API_KEY"}
     assert adapter.capabilities().supported_auth_modes == (AuthMode.API_KEY,)
     with pytest.raises(ConfigurationError, match="API-key only"):
         adapter.default_auth(AuthMode.SUBSCRIPTION)
@@ -1433,7 +1444,10 @@ def test_goose_endpoint_env_and_auth(tmp_path: Path) -> None:
         "OPENAI_HOST": "https://gateway.example.com",
         "OPENAI_BASE_PATH": "v1/chat/completions",
     }
-    assert adapter.endpoint_auth(endpoint).env == ["COMMAND_CODE_API_KEY"]
+    auth = adapter.endpoint_auth(endpoint)
+    # Goose's built-in OpenAI provider only reads OPENAI_API_KEY.
+    assert auth.env == []
+    assert auth.env_from == {"OPENAI_API_KEY": "COMMAND_CODE_API_KEY"}
     cmd = adapter.build_command(task_with_endpoint)
     assert cmd[cmd.index("--provider") + 1] == "openai"
     # Goose selects the built-in OpenAI provider; the prefix is the label only.
@@ -1531,3 +1545,120 @@ def test_qwen_stderr_retry_line_is_a_limit_without_an_event(tmp_path: Path) -> N
     result = QwenCodeAdapter().run(task(tmp_path), runner)
     assert result.stopped_by_rate_limit
     assert "429" in result.rate_limit_events[0].message
+
+
+def test_pi_endpoint_preserves_slashes_inside_a_model_id(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="K"
+    )
+    adapter = PiAdapter()
+    # A gateway model ID may itself contain a slash; only the endpoint's own
+    # provider label is stripped.
+    labelled = task(
+        tmp_path, model="litellm/team/model-v1", endpoint=endpoint, auth_mode=AuthMode.API_KEY
+    )
+    assert adapter.command_model(labelled) == "team/model-v1"
+    assert adapter.provider_config(labelled)["providers"]["bench"]["models"][0]["id"] == (
+        "team/model-v1"
+    )
+    unlabelled = task(
+        tmp_path, model="team/model-v1", endpoint=endpoint, auth_mode=AuthMode.API_KEY
+    )
+    assert adapter.command_model(unlabelled) == "team/model-v1"
+
+
+def test_goose_endpoint_preserves_slashes_inside_a_model_id(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="K"
+    )
+    adapter = GooseAdapter()
+    labelled = task(
+        tmp_path, model="litellm/team/model-v1", endpoint=endpoint, auth_mode=AuthMode.API_KEY
+    )
+    assert adapter.command_model(labelled) == "team/model-v1"
+    unlabelled = task(
+        tmp_path, model="team/model-v1", endpoint=endpoint, auth_mode=AuthMode.API_KEY
+    )
+    assert adapter.command_model(unlabelled) == "team/model-v1"
+
+
+def test_pi_recovered_retry_is_not_a_failure(tmp_path: Path) -> None:
+    # Pi retries an assistant turn itself; an earlier failed message_end that a
+    # retry recovered from must not fail the trial.
+    stdout = (
+        '{"type":"session","id":"s"}\n'
+        '{"type":"message_end","message":{"role":"assistant","content":[],'
+        '"stopReason":"error","errorMessage":"429 Too Many Requests",'
+        '"provider":"bench","model":"m","usage":{"input":10,"output":0}}}\n'
+        '{"type":"message_end","message":{"role":"assistant",'
+        '"content":[{"type":"text","text":"Done."}],"stopReason":"stop",'
+        '"provider":"bench","model":"m","usage":{"input":20,"output":5}}}\n'
+        '{"type":"agent_settled","aborted":false}\n'
+    )
+    result = PiAdapter().run(task(tmp_path, auth_mode=AuthMode.API_KEY), StubRunner(stdout))
+    assert result.succeeded and result.error is None
+    assert not result.rate_limit_events
+    # Usage still counts both attempts.
+    assert result.usage.tokens.input_tokens.value == 30
+
+
+def test_qwen_recovered_retry_is_not_a_failure(tmp_path: Path) -> None:
+    stdout = (
+        '{"type":"system","subtype":"init","session_id":"s","model":"m"}\n'
+        '{"type":"system","subtype":"retry","data":{"reason":"retry","attempt":1,'
+        '"maxRetries":10,"delayMs":60000}}\n'
+        '{"type":"result","subtype":"success","is_error":false,"num_turns":1,'
+        '"usage":{"input_tokens":10,"output_tokens":2,"total_tokens":12}}\n'
+    )
+    result = QwenCodeAdapter().run(task(tmp_path), StubRunner(stdout))
+    assert result.succeeded and result.error is None
+    # A recovered limit stays a non-fatal event; it does not pause the run.
+    assert not result.stopped_by_rate_limit
+
+
+def test_qwen_non_limit_retry_is_not_a_rate_limit(tmp_path: Path) -> None:
+    # Qwen retries model fallback and stream recovery too; only a real limit
+    # may become a rate-limit event.
+    stdout = (
+        '{"type":"system","subtype":"init","session_id":"s","model":"m"}\n'
+        '{"type":"system","subtype":"retry","data":{"reason":"fallback",'
+        '"attempt":1,"maxRetries":10,"delayMs":1000}}\n'
+    )
+    result = QwenCodeAdapter().run(
+        task(tmp_path), StubRunner(stdout, exit_code=55, stderr="Run aborted: wall-clock budget\n")
+    )
+    assert not result.succeeded
+    assert not result.rate_limit_events
+
+
+def test_goose_recovered_historical_error_is_not_a_failure(tmp_path: Path) -> None:
+    # A context-length diagnostic can remain after compaction and a successful
+    # retry; the terminal status decides the run.
+    document = {
+        "messages": [
+            {
+                "role": "assistant",
+                "content": [
+                    {
+                        "type": "error",
+                        "kind": "context_length",
+                        "message": "Context length exceeded",
+                    }
+                ],
+            },
+            {"role": "assistant", "content": [{"type": "text", "text": "Done."}]},
+        ],
+        "metadata": {
+            "status": "completed",
+            "total_tokens": 10,
+            "input_tokens": 8,
+            "output_tokens": 2,
+            "cache_read_input_tokens": 0,
+        },
+    }
+    result = GooseAdapter().run(
+        task(tmp_path, auth_mode=AuthMode.API_KEY, model="m"),
+        StubRunner(json.dumps(document)),
+    )
+    assert result.succeeded and result.error is None
+    assert result.raw["diagnostics"] == ["Context length exceeded"]

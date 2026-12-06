@@ -174,13 +174,13 @@ class PiAdapter(CliAgentAdapter):
         """
         if task.endpoint is None or not task.model:
             return task.model or ""
-        return task.model.partition("/")[2] or task.model
+        return _strip_provider_prefix(task.model, task.endpoint.provider)
 
     def provider_config(self, task: AgentTask) -> dict[str, Any]:
         """The generated ``models.json`` for a custom endpoint."""
         endpoint = task.endpoint
         assert endpoint is not None
-        model = (task.model or "").partition("/")[2] or (task.model or "")
+        model = _strip_provider_prefix(task.model or "", endpoint.provider)
         if not model:
             raise ConfigurationError(
                 "pi needs an explicit model with a custom endpoint; set model to "
@@ -194,7 +194,24 @@ class PiAdapter(CliAgentAdapter):
                     "baseUrl": endpoint.base_url,
                     "api": "openai-completions",
                     "apiKey": f"${endpoint.api_key_env}",
-                    "models": [{"id": model, "name": model}],
+                    "models": [
+                        {
+                            "id": model,
+                            "name": model,
+                            "reasoning": True,
+                            # OpenAI-compatible gateways take the effort name
+                            # as-is; mapping every level keeps --thinking from
+                            # being clamped to off.
+                            "thinkingLevelMap": {
+                                "minimal": "minimal",
+                                "low": "low",
+                                "medium": "medium",
+                                "high": "high",
+                                "xhigh": "xhigh",
+                                "max": "max",
+                            },
+                        }
+                    ],
                 }
             },
         }
@@ -279,18 +296,23 @@ class PiAdapter(CliAgentAdapter):
                             raw["tool_calls"] += 1
                         elif block.get("type") == "text" and isinstance(block.get("text"), str):
                             raw["final_message"] = block["text"]
-                    stop = message.get("stopReason")
-                    if stop in _TERMINAL_FAILURE_STOPS:
-                        detail = message.get("errorMessage")
-                        if not isinstance(detail, str) or not detail:
-                            detail = f"assistant response ended with stop reason '{stop}'"
-                        errors.append(detail)
             elif kind == "agent_end":
                 raw["agent_end"] = {"willRetry": event.get("willRetry")}
             elif kind == "agent_settled":
                 raw["agent_settled"] = {"aborted": event.get("aborted")}
-                if event.get("aborted") and not errors:
-                    errors.append("pi aborted the run")
+        # Pi retries an assistant turn itself. Only the settled outcome decides
+        # the run: an earlier failed message_end that a retry recovered from is
+        # a diagnostic, not a terminal failure.
+        terminal = raw["assistant_messages"][-1] if raw["assistant_messages"] else None
+        if isinstance(terminal, dict):
+            stop = terminal.get("stopReason")
+            if stop in _TERMINAL_FAILURE_STOPS:
+                detail = terminal.get("errorMessage")
+                if not isinstance(detail, str) or not detail:
+                    detail = f"assistant response ended with stop reason '{stop}'"
+                errors.append(detail)
+        if (raw.get("agent_settled") or {}).get("aborted") and not errors:
+            errors.append("pi aborted the run")
         raw["errors"] = errors
         return ParsedOutput(raw=raw, errors=errors)
 
@@ -377,3 +399,13 @@ class PiAdapter(CliAgentAdapter):
         provider = raw.get("provider")
         label = f"{provider}/{model}" if isinstance(provider, str) and provider else model
         return Metric[str].of(label, MetricSource.AGENT_REPORTED)
+
+
+def _strip_provider_prefix(model: str, provider: str) -> str:
+    """Remove ``<provider>/`` only when it labels this endpoint.
+
+    Gateway model IDs may contain slashes of their own (``org/model``), so a
+    blind first-segment split would truncate the ID the gateway expects.
+    """
+    prefix = f"{provider}/"
+    return model[len(prefix) :] if model.startswith(prefix) else model

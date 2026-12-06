@@ -123,13 +123,11 @@ class GooseAdapter(CliAgentAdapter):
                 "device flow and a keyring store that a fresh container does not "
                 "have; set the provider's API-key variable instead"
             )
-        return AgentAuthConfig(
-            mode=mode, env=[str(self.options.get("api_key_env", "OPENAI_API_KEY"))]
-        )
+        return _openai_auth(str(self.options.get("api_key_env", "OPENAI_API_KEY")))
 
     def endpoint_auth(self, endpoint: EndpointConfig) -> AgentAuthConfig:
         """Goose's built-in OpenAI provider reads the gateway key from its own variable."""
-        return AgentAuthConfig(mode=AuthMode.API_KEY, env=[endpoint.api_key_env])
+        return _openai_auth(endpoint.api_key_env)
 
     def validate_options(self, options: dict[str, Any]) -> None:
         unknown = set(options) - _OPTIONS
@@ -176,7 +174,7 @@ class GooseAdapter(CliAgentAdapter):
             return ""
         if task.endpoint is None:
             return task.model
-        return task.model.partition("/")[2] or task.model
+        return _strip_provider_prefix(task.model, task.endpoint.provider)
 
     # -- output ---------------------------------------------------------------
 
@@ -205,8 +203,14 @@ class GooseAdapter(CliAgentAdapter):
                         raw["messages"].append(message)
                 elif kind == "complete":
                     raw["metadata"] = record
-        errors: list[str] = []
-        for message in raw["messages"]:
+        all_errors: list[str] = []
+        final_errors: list[str] = []
+        messages = raw["messages"]
+        last_assistant = max(
+            (i for i, m in enumerate(messages) if m.get("role") == "assistant"),
+            default=None,
+        )
+        for index, message in enumerate(messages):
             role = message.get("role")
             content = message.get("content")
             blocks = content if isinstance(content, list) else []
@@ -231,13 +235,25 @@ class GooseAdapter(CliAgentAdapter):
                 elif block.get("type") == "error":
                     text = block.get("message")
                     if isinstance(text, str) and text:
-                        errors.append(text)
+                        all_errors.append(text)
+                        if index == last_assistant:
+                            final_errors.append(text)
         metadata = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
         assert isinstance(metadata, dict)
         status = metadata.get("status")
-        if isinstance(status, str) and status.lower() in _FAILURE_STATUSES and not errors:
-            errors.append(f"goose ended with status '{status}'")
+        if isinstance(status, str):
+            # Goose can keep a visible context-length diagnostic after it
+            # compacted and recovered; the terminal status is authoritative.
+            if status.lower() in _FAILURE_STATUSES:
+                errors = all_errors or [f"goose ended with status '{status}'"]
+            else:
+                errors = []
+        else:
+            # No terminal metadata: only the last assistant message's error is
+            # still unrecovered.
+            errors = final_errors
         raw["errors"] = errors
+        raw["diagnostics"] = all_errors
         return ParsedOutput(raw=raw, errors=errors)
 
     def reported_failure(self, parsed: ParsedOutput, result: Any) -> bool:
@@ -313,3 +329,24 @@ def split_base_url(base_url: str) -> tuple[str, str]:
     if path.endswith("chat/completions"):
         return host, path
     return host, f"{path}/chat/completions"
+
+
+def _openai_auth(host_variable: str) -> AgentAuthConfig:
+    """Goose's built-in OpenAI provider reads ``OPENAI_API_KEY``.
+
+    A configured variable with another name is renamed, so the value reaches
+    the provider without the key ever appearing in a command line.
+    """
+    if host_variable == "OPENAI_API_KEY":
+        return AgentAuthConfig(mode=AuthMode.API_KEY, env=[host_variable])
+    return AgentAuthConfig(mode=AuthMode.API_KEY, env_from={"OPENAI_API_KEY": host_variable})
+
+
+def _strip_provider_prefix(model: str, provider: str) -> str:
+    """Remove ``<provider>/`` only when it labels this endpoint.
+
+    Gateway model IDs may contain slashes of their own (``org/model``), so a
+    blind first-segment split would truncate the ID the gateway expects.
+    """
+    prefix = f"{provider}/"
+    return model[len(prefix) :] if model.startswith(prefix) else model

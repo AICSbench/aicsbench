@@ -46,6 +46,7 @@ from aicsbench.agents.cli import (
     ParsedOutput,
     int_or_none,
     json_lines,
+    rate_limit_events,
     token_metric,
 )
 from aicsbench.agents.registry import register_agent
@@ -118,9 +119,11 @@ class QwenCodeAdapter(CliAgentAdapter):
                     )
                 ],
             )
-        return AgentAuthConfig(
-            mode=mode, env=[str(self.options.get("api_key_env", "OPENAI_API_KEY"))]
-        )
+        key_env = str(self.options.get("api_key_env", "OPENAI_API_KEY"))
+        if key_env == "OPENAI_API_KEY":
+            return AgentAuthConfig(mode=mode, env=[key_env])
+        # Qwen Code's OpenAI-compatible provider only consults OPENAI_API_KEY.
+        return AgentAuthConfig(mode=mode, env_from={"OPENAI_API_KEY": key_env})
 
     def endpoint_auth(self, endpoint: EndpointConfig) -> AgentAuthConfig:
         """Qwen Code reads the OpenAI-compatible key from ``OPENAI_API_KEY``.
@@ -161,6 +164,10 @@ class QwenCodeAdapter(CliAgentAdapter):
             cmd += ["--auth-type", "openai", "--openai-base-url", task.endpoint.base_url]
         elif task.auth_mode is AuthMode.API_KEY:
             cmd += ["--auth-type", "openai"]
+        elif task.auth_mode is AuthMode.SUBSCRIPTION:
+            # --bare ignores the saved auth selection, so name the credential
+            # type the copied oauth_creds.json belongs to.
+            cmd += ["--auth-type", "qwen-oauth"]
         if task.model:
             cmd += ["--model", task.model]
         return [*cmd, "-p", task.prompt]
@@ -204,9 +211,10 @@ class QwenCodeAdapter(CliAgentAdapter):
                     raw["final_message"] = record["result"]
                 if _result_failed(record):
                     errors.append(_result_error(record))
-        if raw["retries"] and not errors:
+        if raw["retries"] and raw["result"] is None and not errors:
             # A budget abort after retrying is a rate limit that outlasted the
-            # budget, not an ordinary timeout: say so and flag it.
+            # budget, not an ordinary timeout: say so and flag it. A retry that
+            # the CLI recovered from still writes a successful result.
             retry = raw["retries"][0]
             raw["budget_exceeded"] = True
             errors.append(_retry_message(retry))
@@ -229,13 +237,15 @@ class QwenCodeAdapter(CliAgentAdapter):
         signal when a budget abort truncates the event stream.
         """
         retries = [r for r in raw.get("retries") or [] if isinstance(r, dict)]
-        if retries:
-            message = _retry_message(retries[0])
-            return [RateLimitEvent(message=message, fatal=raw.get("result") is None)]
-        retry_lines = [line for line in stderr.splitlines() if "retrying in" in line.lower()]
-        if retry_lines:
-            return [RateLimitEvent(message=retry_lines[-1].strip(), fatal=True)]
-        return []
+        candidates = [_retry_message(r) for r in retries]
+        candidates += [
+            line.strip() for line in stderr.splitlines() if "retrying in" in line.lower()
+        ]
+        # Qwen also retries model fallback and stream recovery, so a retry alone
+        # is not a limit. Keep only messages that name an actual limit.
+        fatal = raw.get("result") is None
+        events = rate_limit_events(candidates, failed=fatal)
+        return events
 
     def parse_usage(self, raw: dict[str, Any]) -> tuple[UsageMetrics, Metric[str]]:
         reported = raw.get("result")
