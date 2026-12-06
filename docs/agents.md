@@ -343,10 +343,11 @@ base URL is not a secret and travels in argv; the key never does. See
 
 Qwen Code retries 429/529 with exponential backoff (10 attempts, 60 s first
 delay), so a rate limit can outlast a trial. The adapter bounds the CLI with
-`--max-wall-time 120s`; the CLI's retry record and budget abort then name the
-limit, and the adapter reports it as a fatal limit event instead of a timeout.
-A coding trial that legitimately needs longer should raise
-`QWEN_WALL_TIME_BUDGET_SECONDS` in the adapter rather than drop the bound.
+`--max-wall-time 120s` by default. If the CLI exhausts that budget after a
+reported rate limit, the adapter reports a fatal limit event instead of a
+timeout. For longer coding tasks, set the Qwen agent's
+`options.wall_time_budget_seconds` to a positive integer. The trial's own
+timeout still applies.
 `usage.input_tokens` already includes the cached prompt tokens, so the counts
 need no adjustment; cost is unavailable.
 
@@ -412,7 +413,7 @@ zero usage.
   API-key only and do not copy an undocumented file.
 - Qwen Code's 120 s CLI budget: a rate limit is reported promptly, but a
   legitimate long coding run is also cut off at that point. Raise
-  `QWEN_WALL_TIME_BUDGET_SECONDS` before benchmarking longer tasks.
+  `options.wall_time_budget_seconds` before benchmarking longer tasks.
 - Checking credentials before a trial: it would cost a model call, so a bad
   credential shows up as an `agent_error` on the first trial.
 
