@@ -59,6 +59,7 @@ supported_stacks:
   - axum
   - nestjs
   - laravel-rust
+  - glyph
 
 acceptance_tests:
   suite: acceptance/
