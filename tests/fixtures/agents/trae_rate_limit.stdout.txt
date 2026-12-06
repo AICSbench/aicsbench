@@ -1,0 +1,2 @@
+OpenAI API call failed: Error code: 429 - 429 Too Many Requests: quota exceeded.
+Will sleep for 5 seconds and will retry.

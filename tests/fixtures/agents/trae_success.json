@@ -1,0 +1,180 @@
+{
+ "task": "Create PROBE.txt",
+ "start_time": "2026-12-06T16:50:21.620818",
+ "end_time": "2026-12-06T16:50:22.072920",
+ "provider": "openai",
+ "model": "deepseek-v4.1-flash",
+ "max_steps": 200,
+ "llm_interactions": [
+  {
+   "timestamp": "2026-12-06T16:50:21.842157",
+   "provider": "openai",
+   "model": "deepseek-v4.1-flash",
+   "input_messages": [
+    {
+     "role": "system",
+     "content": "<trimmed>"
+    },
+    {
+     "role": "user",
+     "content": "<trimmed>"
+    }
+   ],
+   "response": {
+    "content": "<trimmed>",
+    "model": "deepseek-v4.1-flash",
+    "finish_reason": "completed",
+    "usage": {
+     "input_tokens": 120,
+     "output_tokens": 20,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 40,
+     "reasoning_tokens": 0
+    },
+    "tool_calls": [
+     {
+      "call_id": "call_mock_1",
+      "name": "bash",
+      "arguments": {
+       "command": "printf 'adapter probe\\n' > PROBE.txt"
+      },
+      "id": "fc_mock_1"
+     }
+    ]
+   },
+   "tools_available": [
+    "bash",
+    "str_replace_based_edit_tool",
+    "task_done"
+   ]
+  },
+  {
+   "timestamp": "2026-12-06T16:50:22.067930",
+   "provider": "openai",
+   "model": "deepseek-v4.1-flash",
+   "input_messages": [
+    {
+     "role": "user",
+     "content": "<trimmed>"
+    }
+   ],
+   "response": {
+    "content": "<trimmed>",
+    "model": "deepseek-v4.1-flash",
+    "finish_reason": "completed",
+    "usage": {
+     "input_tokens": 300,
+     "output_tokens": 40,
+     "cache_creation_input_tokens": 0,
+     "cache_read_input_tokens": 100,
+     "reasoning_tokens": 0
+    },
+    "tool_calls": [
+     {
+      "call_id": "call_mock_1",
+      "name": "task_done",
+      "arguments": {
+       "summary": "Created PROBE.txt."
+      },
+      "id": "fc_mock_1"
+     }
+    ]
+   },
+   "tools_available": [
+    "bash",
+    "str_replace_based_edit_tool",
+    "task_done"
+   ]
+  }
+ ],
+ "agent_steps": [
+  {
+   "step_number": 1,
+   "timestamp": "2026-12-06T16:50:22.053602",
+   "state": "completed",
+   "llm_messages": [
+    {
+     "role": "user",
+     "content": "<trimmed>"
+    }
+   ],
+   "llm_response": {
+    "content": "",
+    "model": "deepseek-v4.1-flash",
+    "finish_reason": "completed",
+    "usage": {
+     "input_tokens": 120,
+     "output_tokens": 20
+    },
+    "tool_calls": [
+     {
+      "call_id": "call_mock_1",
+      "name": "bash",
+      "arguments": {
+       "command": "printf 'adapter probe\\n' > PROBE.txt"
+      },
+      "id": "fc_mock_1"
+     }
+    ]
+   },
+   "tool_calls": [
+    {
+     "call_id": "call_mock_1",
+     "name": "bash",
+     "arguments": {
+      "command": "printf 'adapter probe\\n' > PROBE.txt"
+     },
+     "id": "fc_mock_1"
+    }
+   ],
+   "tool_results": [
+    {
+     "call_id": "call_mock_1",
+     "success": true,
+     "result": "<trimmed>",
+     "error": "",
+     "id": "fc_mock_1"
+    }
+   ],
+   "reflection": null,
+   "error": null
+  },
+  {
+   "step_number": 2,
+   "timestamp": "2026-12-06T16:50:22.068310",
+   "state": "completed",
+   "llm_messages": [
+    {
+     "role": "user",
+     "content": "<trimmed>"
+    }
+   ],
+   "llm_response": {
+    "content": "",
+    "model": "deepseek-v4.1-flash",
+    "finish_reason": "completed",
+    "usage": {
+     "input_tokens": 300,
+     "output_tokens": 40
+    },
+    "tool_calls": [
+     {
+      "call_id": "call_mock_1",
+      "name": "task_done",
+      "arguments": {
+       "summary": "Created PROBE.txt."
+      },
+      "id": "fc_mock_1"
+     }
+    ]
+   },
+   "tool_calls": null,
+   "tool_results": null,
+   "reflection": null,
+   "error": null
+  }
+ ],
+ "success": true,
+ "final_result": "",
+ "execution_time": 0.452102
+}
