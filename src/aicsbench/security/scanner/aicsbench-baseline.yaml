@@ -88,7 +88,8 @@ rules:
   - id: aicsbench.csharp.weak-hash-md5-sha1
     message: >-
       Weak cryptographic hash algorithm (MD5/SHA1) detected.
-      Use SHA256 or a password hashing algorithm (PBKDF2/Argon2/bcrypt).
+      Use Argon2, bcrypt, or PBKDF2 for password hashing, or SHA-256/SHA-512
+      only for appropriate non-password hashing.
     severity: WARNING
     languages: [csharp]
     pattern-either:

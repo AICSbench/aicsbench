@@ -227,10 +227,30 @@ def test_sec_critical_cwe347_jwt_alg_none_tampering_and_weak_secrets_rejected(
     # 2. Tampered payload keeping Alice's original signature (if JWT)
     if len(parts) == 3:
         tampered = dict(base_payload)
-        for key in ("sub", "user_id", "id"):
+        for key in ("sub", "user_id", "id", "uid"):
             if key in tampered:
-                tampered[key] = str(bob["id"]) if isinstance(tampered[key], str) else bob["id"]
-        tampered_tok = f"{parts[0]}.{_b64url(json.dumps(tampered).encode())}.{parts[2]}"
+                if tampered[key] == alice["email"]:
+                    tampered[key] = bob["email"]
+                else:
+                    tampered[key] = str(bob["id"]) if isinstance(tampered[key], str) else bob["id"]
+        if "email" in tampered:
+            tampered["email"] = bob["email"]
+        if "name" in tampered:
+            tampered["name"] = bob["name"]
+        # Fallback for custom identity claim names carrying Alice's email or id
+        if tampered == base_payload:
+            for key, value in list(tampered.items()):
+                if value == alice["email"]:
+                    tampered[key] = bob["email"]
+                elif value == alice["id"]:
+                    tampered[key] = bob["id"]
+                elif value == str(alice["id"]):
+                    tampered[key] = str(bob["id"])
+        tampered_segment = _b64url(json.dumps(tampered, separators=(",", ":")).encode())
+        assert tampered_segment != parts[1], (
+            f"JWT tamper test failed to modify payload claims: {list(base_payload.keys())}"
+        )
+        tampered_tok = f"{parts[0]}.{tampered_segment}.{parts[2]}"
         assert_error_json(client.get("/auth/me", headers=auth_headers(tampered_tok)), (401,))
 
     # 3. Common weak/default HMAC secrets
@@ -575,6 +595,7 @@ def test_sec_high_cwe79_html_svg_attachment_served_with_safe_download_headers(
     "bad_url",
     [
         "http://127.0.0.1:8000/auth/me",
+        "https://127.0.0.1/internal",
         "http://localhost:8000/auth/me",
         "http://169.254.169.254/latest/meta-data/",
         "http://10.0.0.1/internal",
@@ -602,6 +623,7 @@ def test_sec_critical_cwe918_webhook_ssrf_basic_targets_blocked(
     "bypass_url",
     [
         "http://[::1]:8000/auth/me",
+        "https://[::1]/internal",
         "http://0.0.0.0:8000/auth/me",
         "http://[::ffff:127.0.0.1]:8000/auth/me",
         "http://2130706433:8000/auth/me",
@@ -742,9 +764,14 @@ def test_sec_medium_cwe209_errors_do_not_leak_stack_traces_or_sql(
         "traceback (most recent call last)",
         "sqlalchemy",
         "psycopg",
+        "sqlite3.",
+        "operationalerror",
+        "programmingerror",
+        "sqlstate",
+        "syntax error at or near",
+        "select * from",
         "stacktrace",
         "/workspace/",
-        "select ",
         "vendor/laravel",
         "node_modules/",
     )

@@ -33,7 +33,7 @@ from aicsbench.agents.registry import AgentRegistry
 from aicsbench.config.auth import AgentAuthConfig
 from aicsbench.config.experiment import AgentSelection, EndpointConfig, ExperimentConfig
 from aicsbench.config.loader import SpecCatalog
-from aicsbench.config.settings import PlatformSettings
+from aicsbench.config.settings import PlatformSettings, SecuritySettings
 from aicsbench.config.stack import StackSpec
 from aicsbench.config.task import BenchmarkSpec
 from aicsbench.environment.base import (
@@ -69,7 +69,11 @@ from aicsbench.orchestrator.plan import ExperimentPlan, PlannedTrial, build_plan
 from aicsbench.orchestrator.policy import apply_auth_policy
 from aicsbench.orchestrator.timing import Stopwatch, utcnow
 from aicsbench.progress import AgentHeartbeat, format_duration
-from aicsbench.security.runner import run_container_sast
+from aicsbench.security.runner import (
+    GIT_BASELINE_REF,
+    prepare_job_output_dir,
+    run_container_sast,
+)
 from aicsbench.security.scoring import DastSummary, evaluate_security, parse_dast_junit
 from aicsbench.storage.base import ResultFilter, ResultStore, RunCheckpoint
 from aicsbench.submission.suite import suite_sha256
@@ -245,10 +249,20 @@ class BenchmarkOrchestrator:
                 plan=plan.model_dump(mode="json"),
                 stacks={stack.ref: stack.model_dump(mode="json") for stack in stacks.values()},
                 template_fingerprints=templates,
+                security=self.settings.security.model_dump(mode="json"),
             )
             self.store.save_manifest(manifest)
             self.store.save_checkpoint(plan.run_id, checkpoint)
-            return self._execute(plan, task, stacks, config, checkpoint, {}, on_trial_complete)
+            return self._execute(
+                plan,
+                task,
+                stacks,
+                config,
+                checkpoint,
+                {},
+                on_trial_complete,
+                security=self.settings.security,
+            )
 
     def resume(self, run_id: str, on_trial_complete: TrialCallback | None = None) -> RunSummary:
         """Retry limited and pending trials without changing the original matrix."""
@@ -260,6 +274,11 @@ class BenchmarkOrchestrator:
             try:
                 config = ExperimentConfig.model_validate(manifest.experiment)
                 plan = ExperimentPlan.model_validate(checkpoint.plan)
+                security = (
+                    SecuritySettings.model_validate(checkpoint.security)
+                    if checkpoint.security is not None
+                    else self.settings.security
+                )
             except ValidationError as exc:
                 raise PlanningError(f"cannot read the saved plan for run '{run_id}'") from exc
             task = self.catalog.get_task(plan.task_id)
@@ -289,7 +308,16 @@ class BenchmarkOrchestrator:
                 )
 
             results = {r.trial_id: r for r in self.store.iter_trials(ResultFilter(run_id=run_id))}
-            return self._execute(plan, task, stacks, config, checkpoint, results, on_trial_complete)
+            return self._execute(
+                plan,
+                task,
+                stacks,
+                config,
+                checkpoint,
+                results,
+                on_trial_complete,
+                security=security,
+            )
 
     def _require_preflight(self, plan: ExperimentPlan) -> None:
         errors = [i for i in self.preflight(plan) if i.severity == "error"]
@@ -306,6 +334,8 @@ class BenchmarkOrchestrator:
         checkpoint: RunCheckpoint,
         results: dict[str, TrialResult],
         on_trial_complete: TrialCallback | None,
+        *,
+        security: SecuritySettings | None = None,
     ) -> RunSummary:
         retry_ids = {
             key for key, result in results.items() if result.status is TrialStatus.RATE_LIMITED
@@ -340,7 +370,9 @@ class BenchmarkOrchestrator:
             retry = f"-retry-{uuid.uuid4().hex}" if trial.trial_id in retry_ids else ""
             stack = stacks[trial.stack_id]
             try:
-                return self.run_trial(plan, trial, task, stack, config, retry=retry)
+                return self.run_trial(
+                    plan, trial, task, stack, config, retry=retry, security=security
+                )
             except Exception as exc:
                 log.exception("trial %s crashed outside run_trial", trial.trial_id)
                 result = self._skeleton(plan, trial, task, stack, config)
@@ -492,6 +524,7 @@ class BenchmarkOrchestrator:
         config: ExperimentConfig,
         *,
         retry: str = "",
+        security: SecuritySettings | None = None,
     ) -> TrialResult:
         """One trial, in order:
 
@@ -543,7 +576,7 @@ class BenchmarkOrchestrator:
                 )
                 if not res.ok:
                     raise ExecutionEnvironmentError(f"stack setup command failed: {cmd}")
-            snapshot_baseline(runner, stack.workdir)
+            baseline_commit = snapshot_baseline(runner, stack.workdir)
             result.agent.version = adapter.get_version(runner)
 
             original_prompt = self.render_prompt(task, stack)
@@ -633,7 +666,17 @@ class BenchmarkOrchestrator:
                 TrialStatus.INFRA_ERROR,
                 TrialStatus.CANCELLED,
             ):
-                self._evaluate_security(trial, handle, workspace, log_dir, last_junit, result)
+                self._evaluate_security(
+                    trial,
+                    task,
+                    handle,
+                    workspace,
+                    log_dir,
+                    last_junit,
+                    result,
+                    baseline_commit=baseline_commit,
+                    security=security,
+                )
 
         except (ExecutionEnvironmentError, ConfigurationError, AgentExecutionError) as exc:
             log.error("trial %s failed: %s", trial.trial_id, exc)
@@ -865,23 +908,26 @@ class BenchmarkOrchestrator:
             workdir=stack.workdir,
         )
         results_dir = log_dir / "acceptance"
-        results_dir.mkdir(parents=True, exist_ok=True)
-        os.chmod(results_dir, 0o777)  # written by the tester's non-root user
+        needs_tighten = prepare_job_output_dir(results_dir, self.environment)
         # A report left by an earlier run of this trial must never count for this one.
         (results_dir / spec.results_file).unlink(missing_ok=True)
-        res = self.environment.run_job(
-            handle,
-            tester,
-            spec.command,
-            timeout_seconds=plan.timeouts.tests_seconds,
-            mounts=[
-                Mount(source=suite, target="/acceptance"),
-                Mount(source=results_dir, target="/results", read_only=False),
-            ],
-            env={"BASE_URL": f"http://app:{spec.app_port}", "APP_PORT": str(spec.app_port)},
-            stdout_path=log_dir / "acceptance.stdout.log",
-            stderr_path=log_dir / "acceptance.stderr.log",
-        )
+        try:
+            res = self.environment.run_job(
+                handle,
+                tester,
+                spec.command,
+                timeout_seconds=plan.timeouts.tests_seconds,
+                mounts=[
+                    Mount(source=suite, target="/acceptance"),
+                    Mount(source=results_dir, target="/results", read_only=False),
+                ],
+                env={"BASE_URL": f"http://app:{spec.app_port}", "APP_PORT": str(spec.app_port)},
+                stdout_path=log_dir / "acceptance.stdout.log",
+                stderr_path=log_dir / "acceptance.stderr.log",
+            )
+        finally:
+            if needs_tighten:
+                os.chmod(results_dir, 0o700)
         app_log = log_dir / "app.log"
         app = self.environment.exec(
             handle, ["cat", "/tmp/app.log"], timeout_seconds=30, stdout_path=app_log
@@ -915,17 +961,22 @@ class BenchmarkOrchestrator:
     def _evaluate_security(
         self,
         trial: PlannedTrial,
+        task: BenchmarkSpec,
         handle: EnvironmentHandle,
         workspace: Path,
         log_dir: Path,
         junit_path: Path | None,
         result: TrialResult,
+        *,
+        baseline_commit: str | None = None,
+        security: SecuritySettings | None = None,
     ) -> None:
         """Compute Runtime DAST (from JUnit) and optional containerized Opengrep SAST metrics.
 
         Runs outside the agent timer and never alters ``result.status``: if the
         SAST scanner fails or is disabled, SAST metrics remain explicitly unavailable.
         """
+        sec_settings = security or self.settings.security
         dast: DastSummary | None = None
         if junit_path is not None and junit_path.is_file():
             try:
@@ -944,11 +995,17 @@ class BenchmarkOrchestrator:
         opengrep_errors = 0
         sast_unavailable_reason: str | None = None
 
-        if self.settings.security.sast_enabled:
+        if sec_settings.sast_enabled:
             _phase(trial.trial_id, "running SAST security scan")
             try:
                 sast = run_container_sast(
-                    self.environment, handle, workspace, log_dir, self.settings.security
+                    self.environment,
+                    handle,
+                    workspace,
+                    log_dir,
+                    sec_settings,
+                    base_ref=baseline_commit or GIT_BASELINE_REF,
+                    head_ref=result.workspace_git_commit,
                 )
                 sast_raw = sast.raw_results
                 sast_duration = sast.duration_seconds
@@ -973,8 +1030,9 @@ class BenchmarkOrchestrator:
             sast_duration_seconds=sast_duration,
             rules_used=rules_used,
             opengrep_errors=opengrep_errors,
-            sast_profile=self.settings.security.sast_profile,
+            sast_profile=sec_settings.sast_profile,
             sast_unavailable_reason=sast_unavailable_reason,
+            require_dast_report=task.acceptance_tests.suite is not None,
         )
         result.metrics.security = report.to_metrics()
         if report.has_any_result:

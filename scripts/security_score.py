@@ -83,6 +83,18 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
 
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv if argv is not None else sys.argv[1:])
+    if not args.target.exists():
+        print(f"error: target not found: {args.target}", file=sys.stderr)
+        return 2
+    if args.junit is not None and not args.junit.is_file():
+        print(f"error: junit file not found: {args.junit}", file=sys.stderr)
+        return 2
+    if args.per_file and args.junit is not None:
+        print(
+            "error: --per-file cannot be combined with --junit; omit --per-file to score with DAST",
+            file=sys.stderr,
+        )
+        return 2
     baseline = None if args.no_baseline_rules else args.baseline_rules
     profile: SastProfile = "full" if args.sast_profile == "full" else "high-precision"
 

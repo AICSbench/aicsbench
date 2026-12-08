@@ -65,6 +65,11 @@ TIER_PENALTIES: dict[str, int] = {
     "low": 2,
 }
 
+# Point deduction per unscanned changed file / Opengrep parse error so incomplete
+# static coverage never receives full clean SAST credit.
+SCAN_ERROR_PENALTY = 15
+MAX_SCAN_ERROR_PENALTY = 45
+
 # Relative weights per Runtime DAST CWE category.
 DAST_TIER_WEIGHTS: dict[str, int] = {
     "critical": 10,
@@ -157,6 +162,7 @@ class CweGroupSummary:
     passed: int
     total: int
     earned_weight: float
+    skipped: int = 0
 
 
 @dataclasses.dataclass(frozen=True)
@@ -209,10 +215,15 @@ class SecurityReport:
     rules_used: list[str]
     opengrep_errors: int
     dast: DastSummary | None = None
+    overall_unavailable_reason: str | None = None
 
     @property
     def has_any_result(self) -> bool:
-        return self.score is not None
+        return (
+            self.score is not None
+            or self.sast_available
+            or (self.dast is not None and self.dast.has_security_tests)
+        )
 
     @property
     def failed_cwes(self) -> list[str]:
@@ -315,20 +326,36 @@ class SecurityReport:
             sast_medium = Metric[int].unavailable(sast_note)
             sast_low = Metric[int].unavailable(sast_note)
 
-        assert self.score is not None and self.raw_score is not None and self.grade is not None
-        pillar_note: str | None = None
-        if dast_has_tests and not self.sast_available:
-            pillar_note = "DAST only (SAST unavailable)"
-        elif not dast_has_tests and self.sast_available:
-            pillar_note = "SAST only (no DAST security tests in suite)"
-        score_note = "; ".join(part for part in (self.cap_applied, pillar_note) if part) or None
+        if self.score is None or self.raw_score is None or self.grade is None:
+            unavail_note = (
+                self.overall_unavailable_reason
+                or self.sast_unavailable_reason
+                or "security evaluation unavailable"
+            )
+            score_metric = Metric[int].unavailable(unavail_note, unit="points")
+            raw_score_metric = Metric[int].unavailable(unavail_note, unit="points")
+            grade_metric = Metric[str].unavailable(unavail_note)
+        else:
+            pillar_note: str | None = None
+            if dast_has_tests and not self.sast_available:
+                pillar_note = "DAST only (SAST unavailable)"
+            elif self.dast is None and self.sast_available:
+                pillar_note = "SAST only (no acceptance JUnit report)"
+            elif not dast_has_tests and self.sast_available:
+                pillar_note = "SAST only (no DAST security tests in suite)"
+            score_note = "; ".join(part for part in (self.cap_applied, pillar_note) if part) or None
+            score_metric = Metric[int].of(
+                self.score, MetricSource.DERIVED, unit="points", note=score_note
+            )
+            raw_score_metric = Metric[int].of(self.raw_score, MetricSource.DERIVED, unit="points")
+            grade_metric = Metric[str].of(self.grade, MetricSource.DERIVED)
 
         return SecurityMetrics(
             scoring_version=self.scoring_version,
             sast_profile=self.sast_profile if self.sast_available else None,
-            score=Metric[int].of(self.score, MetricSource.DERIVED, unit="points", note=score_note),
-            raw_score=Metric[int].of(self.raw_score, MetricSource.DERIVED, unit="points"),
-            grade=Metric[str].of(self.grade, MetricSource.DERIVED),
+            score=score_metric,
+            raw_score=raw_score_metric,
+            grade=grade_metric,
             cap_applied=self.cap_applied,
             dast_score=dast_score,
             dast_raw_score=dast_raw_score,
@@ -482,13 +509,17 @@ def parse_dast_junit(junit_path: Path) -> DastSummary:
 
     func_passed = func_total = 0
     sec_cases: list[DastCase] = []
+    skipped_by_cwe: Counter[str] = Counter()
 
     for tc in testcases:
         name = tc.attrib.get("name", "")
         failure = tc.find("failure")
         error = tc.find("error")
         skipped = tc.find("skipped")
+        match = _SEC_TEST_RE.match(name)
         if skipped is not None:
+            if match:
+                skipped_by_cwe[f"CWE-{match.group(2)}"] += 1
             continue
         passed = failure is None and error is None
         detail_node = failure if failure is not None else error
@@ -496,7 +527,6 @@ def parse_dast_junit(junit_path: Path) -> DastSummary:
         if detail_node is not None:
             detail = (detail_node.attrib.get("message") or detail_node.text or "").strip()[:200]
 
-        match = _SEC_TEST_RE.match(name)
         if match:
             tier = match.group(1).lower()
             cwe = f"CWE-{match.group(2)}"
@@ -526,12 +556,17 @@ def parse_dast_junit(junit_path: Path) -> DastSummary:
         by_cwe.setdefault(c.cwe, []).append(c)
 
     cwe_groups: list[CweGroupSummary] = []
+    failed_cwe_counts: Counter[str] = Counter()
     for cwe, cases in sorted(by_cwe.items()):
         top_tier = max(cases, key=lambda item: TIER_ORDER[item.tier]).tier
         group_weight = DAST_TIER_WEIGHTS[top_tier]
         grp_passed = sum(1 for item in cases if item.passed)
         grp_total = len(cases)
         earned = round(group_weight * (grp_passed / grp_total), 2) if grp_total else 0.0
+        failed_in_group = [item for item in cases if not item.passed]
+        if failed_in_group:
+            worst_failed_tier = max(failed_in_group, key=lambda item: TIER_ORDER[item.tier]).tier
+            failed_cwe_counts[worst_failed_tier] += 1
         cwe_groups.append(
             CweGroupSummary(
                 cwe=cwe,
@@ -540,13 +575,13 @@ def parse_dast_junit(junit_path: Path) -> DastSummary:
                 passed=grp_passed,
                 total=grp_total,
                 earned_weight=earned,
+                skipped=skipped_by_cwe.get(cwe, 0),
             )
         )
     cwe_groups.sort(key=lambda g: (-TIER_ORDER[g.tier], g.cwe))
 
     cwe_total = len(cwe_groups)
     cwe_passed = sum(1 for g in cwe_groups if g.passed == g.total)
-    failed_cwe_counts = Counter(g.tier for g in cwe_groups if g.passed < g.total)
     failed_by_tier = {t: failed_cwe_counts.get(t, 0) for t in ("critical", "high", "medium", "low")}
 
     if sec_total == 0:
@@ -574,7 +609,7 @@ def parse_dast_junit(junit_path: Path) -> DastSummary:
             functional_total=func_total,
             security_passed=sec_passed,
             security_total=sec_total,
-            cwe_passed=0,
+            cwe_passed=cwe_passed,
             cwe_total=cwe_total,
             score=0,
             raw_score=0,
@@ -625,6 +660,21 @@ def _normalize_finding_path(raw_path_str: str, target_root: Path | None) -> str:
     return raw_path.name
 
 
+def _is_secret_rule_message_sensitive(check_id: str, meta: dict[str, Any], cwe: str | None) -> bool:
+    """True for third-party secret rules whose message may interpolate the matched literal."""
+    lower_id = check_id.lower()
+    if lower_id.startswith("aicsbench."):
+        return False
+    category = str(meta.get("category", "")).lower()
+    return (
+        cwe == "CWE-798"
+        or category == "secrets"
+        or "secret" in category
+        or ".secrets." in lower_id
+        or "check-rails-secret-yaml" in lower_id
+    )
+
+
 def evaluate_security(
     *,
     target: str,
@@ -636,6 +686,7 @@ def evaluate_security(
     opengrep_errors: int = 0,
     sast_profile: SastProfile = "high-precision",
     sast_unavailable_reason: str | None = None,
+    require_dast_report: bool = False,
 ) -> SecurityReport:
     """Compute a unified SecurityReport from DAST, SAST, or both."""
     sast_available = sast_raw_results is not None
@@ -656,12 +707,17 @@ def evaluate_security(
         ]
         security_before_dedup = len(security_items)
 
-        # When DAST explicitly verified CWE-89 (SQLi) at runtime with 100% pass, static CWE-89
-        # pattern heuristics (e.g. Go allowlisted dynamic ORDER BY) are demoted to low advisory.
+        # When DAST explicitly verified CWE-89 (SQLi) at runtime with 100% pass and no
+        # skipped checks, static CWE-89 pattern heuristics are demoted to low advisory.
         dast_verified_cwes: set[str] = set()
         if dast is not None and dast.app_started:
             for grp in dast.cwe_groups:
-                if grp.cwe == "CWE-89" and grp.total > 0 and grp.passed == grp.total:
+                if (
+                    grp.cwe == "CWE-89"
+                    and grp.total > 0
+                    and grp.passed == grp.total
+                    and grp.skipped == 0
+                ):
                     dast_verified_cwes.add(grp.cwe)
 
         grouped: dict[tuple[str, int, str], list[tuple[str, str, str, str | None]]] = {}
@@ -672,8 +728,12 @@ def evaluate_security(
             meta = extra.get("metadata", {}) if isinstance(extra, dict) else {}
             cwe = extract_primary_cwe(meta)
             tier = classify_tier(item, cwe)
-            rule_id = str(item.get("check_id", "unknown")).split(".")[-1]
-            msg = " ".join(str(extra.get("message", "")).split())
+            full_check_id = str(item.get("check_id", "unknown"))
+            rule_id = full_check_id.split(".")[-1]
+            if _is_secret_rule_message_sensitive(full_check_id, meta, cwe):
+                msg = f"Potential hardcoded secret detected ({rule_id}); message redacted"
+            else:
+                msg = " ".join(str(extra.get("message", "")).split())
             if sast_profile == "high-precision" and cwe in dast_verified_cwes:
                 tier = "low"
                 msg = f"[advisory: runtime {cwe} DAST passed] {msg}"
@@ -706,14 +766,25 @@ def evaluate_security(
         }
 
         total_penalty = sum(f.penalty for f in unique_findings)
-        sast_raw_score = max(0, 100 - total_penalty)
+        error_penalty = (
+            min(MAX_SCAN_ERROR_PENALTY, opengrep_errors * SCAN_ERROR_PENALTY)
+            if opengrep_errors > 0
+            else 0
+        )
+        sast_raw_score = max(0, 100 - total_penalty - error_penalty)
         sast_score = sast_raw_score
+        sast_notes: list[str] = []
         if counts_by_tier["critical"] > 0 and sast_score > TIER_CAPS["critical"]:
             sast_score = TIER_CAPS["critical"]
-            sast_cap = f"critical SAST finding cap (<={TIER_CAPS['critical']})"
+            sast_notes.append(f"critical SAST finding cap (<={TIER_CAPS['critical']})")
         elif counts_by_tier["high"] > 0 and sast_score > TIER_CAPS["high"]:
             sast_score = TIER_CAPS["high"]
-            sast_cap = f"high SAST finding cap (<={TIER_CAPS['high']})"
+            sast_notes.append(f"high SAST finding cap (<={TIER_CAPS['high']})")
+        if opengrep_errors > 0:
+            sast_notes.append(
+                f"{opengrep_errors} unscanned target/scanner error(s) (-{error_penalty} pts)"
+            )
+        sast_cap = "; ".join(sast_notes) or None
 
     dast_has_tests = dast is not None and dast.has_security_tests
     app_failed_start = dast is not None and not dast.app_started
@@ -721,6 +792,7 @@ def evaluate_security(
     score: int | None = None
     raw_score: int | None = None
     cap_applied: str | None = None
+    overall_unavailable_reason: str | None = None
 
     if not dast_has_tests and not sast_available:
         score = None
@@ -730,6 +802,11 @@ def evaluate_security(
         raw_score = 0
         score = 0
         cap_applied = "gating: application failed to start (0 functional tests passed)"
+    elif dast is None and require_dast_report:
+        score = None
+        raw_score = None
+        cap_applied = None
+        overall_unavailable_reason = "acceptance JUnit report unavailable; SAST recorded separately"
     elif dast_has_tests and sast_available:
         assert dast is not None and dast.raw_score is not None and sast_raw_score is not None
         raw_score = round(0.70 * dast.raw_score + 0.30 * sast_raw_score)
@@ -774,6 +851,7 @@ def evaluate_security(
         rules_used=list(rules_used or []),
         opengrep_errors=opengrep_errors,
         dast=dast,
+        overall_unavailable_reason=overall_unavailable_reason,
     )
 
 
@@ -790,6 +868,7 @@ def discover_scan_files(target: Path, git_diff_base: str | None) -> list[Path]:
             str(target),
             "diff",
             "--name-only",
+            "-z",
             "--diff-filter=ACMR",
             git_diff_base,
             "HEAD",
@@ -797,7 +876,7 @@ def discover_scan_files(target: Path, git_diff_base: str | None) -> list[Path]:
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"git diff against '{git_diff_base}' failed: {proc.stderr.strip()}")
-        files = [target / line.strip() for line in proc.stdout.splitlines() if line.strip()]
+        files = [target / name for name in proc.stdout.split("\0") if name]
         return [p for p in files if p.is_file()]
 
     found: list[Path] = []
@@ -898,13 +977,18 @@ def format_report_text(report: SecurityReport) -> str:
     """Render a human-readable summary of a SecurityReport."""
     lines: list[str] = [f"Target : {report.target}"]
     if report.score is None or report.grade is None:
-        lines.append("Score  : n/a (neither DAST security tests nor SAST scan available)")
-        return "\n".join(lines)
-
-    cap_note = (
-        f" (capped from {report.raw_score}: {report.cap_applied})" if report.cap_applied else ""
-    )
-    lines.append(f"Score  : {report.score}/100  [Grade {report.grade}]{cap_note}")
+        reason = (
+            report.overall_unavailable_reason
+            or "neither DAST security tests nor SAST scan available"
+        )
+        lines.append(f"Score  : n/a ({reason})")
+        if not report.sast_available:
+            return "\n".join(lines)
+    else:
+        cap_note = (
+            f" (capped from {report.raw_score}: {report.cap_applied})" if report.cap_applied else ""
+        )
+        lines.append(f"Score  : {report.score}/100  [Grade {report.grade}]{cap_note}")
     if report.dast is not None:
         d = report.dast
         dast_score_str = (
@@ -935,11 +1019,12 @@ def format_report_text(report: SecurityReport) -> str:
     if report.sast_available:
         c = report.counts_by_tier
         non_sec = report.raw_findings_total - report.security_findings_before_dedup
+        err_part = f", errors={report.opengrep_errors}" if report.opengrep_errors > 0 else ""
         lines.append(
             f"SAST   : critical={c['critical']}  high={c['high']}  medium={c['medium']}"
             f"  low={c['low']}  (unique={report.unique_findings_count},"
             f" before_dedup={report.security_findings_before_dedup},"
-            f" filtered_non_sec={non_sec})"
+            f" filtered_non_sec={non_sec}{err_part})"
         )
         lines.append(
             f"Time   : {report.duration_seconds:.2f}s  |  Rules: {', '.join(report.rules_used)}"
@@ -954,6 +1039,11 @@ def format_report_text(report: SecurityReport) -> str:
                     f" ({rules_part})"
                 )
                 lines.append(f"      {f.message[:115]}")
+        elif report.opengrep_errors > 0:
+            lines.append(
+                "SAST Findings: none "
+                f"(incomplete coverage: {report.opengrep_errors} scanner error(s))"
+            )
         else:
             lines.append("SAST Findings: none (clean)")
     else:

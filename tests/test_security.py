@@ -5,7 +5,11 @@ from __future__ import annotations
 import csv
 import io
 import json
+import os
 import shutil
+import stat
+import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -28,10 +32,13 @@ from aicsbench.models import (
 )
 from aicsbench.orchestrator import BenchmarkOrchestrator
 from aicsbench.reporting import export_trials, render_report
-from aicsbench.security.scanner.scan import sanitize_result
+from aicsbench.security.runner import SecurityScanError, prepare_job_output_dir, run_container_sast
+from aicsbench.security.scanner.scan import materialize_git_diff, sanitize_result
 from aicsbench.security.scoring import (
     SCORING_VERSION,
+    discover_scan_files,
     evaluate_security,
+    format_report_text,
     parse_dast_junit,
 )
 from aicsbench.storage import JsonResultStore, ResultFilter
@@ -487,3 +494,383 @@ def test_cli_security_score_junit_only_and_run_flags(tmp_path: Path) -> None:
     )
     assert bad.exit_code == 2
     assert "invalid --sast-profile" in bad.output
+
+
+def test_severity_ceiling_uses_failed_cases_not_cwe_group_weight(tmp_path: Path) -> None:
+    # Same CWE-918 has a passing critical check and a failing low check, plus a passing
+    # critical CWE-89. Group weight stays critical (10), raw DAST = (10 + 5)/20 = 75,
+    # and the failed case is low so no critical <=59 cap should apply.
+    junit = tmp_path / "junit.xml"
+    junit.write_text(
+        _junit_xml(
+            [
+                ("test_func_health", True),
+                ("test_sec_critical_cwe89_sqli", True),
+                ("test_sec_critical_cwe918_primary", True),
+                ("test_sec_low_cwe918_minor_header", False),
+            ]
+        ),
+        encoding="utf-8",
+    )
+    dast = parse_dast_junit(junit)
+    assert dast.raw_score == 75
+    assert dast.score == 75
+    assert dast.cap_applied is None
+    assert dast.failed_by_tier == {"critical": 0, "high": 0, "medium": 0, "low": 1}
+
+
+def test_skipped_cwe89_prevents_high_precision_advisory_demotion(tmp_path: Path) -> None:
+    junit = tmp_path / "junit.xml"
+    junit.write_text(
+        (
+            '<testsuites><testsuite name="s" tests="3">'
+            '<testcase classname="t" name="test_func_health"/>'
+            '<testcase classname="t" name="test_sec_critical_cwe89_login"/>'
+            '<testcase classname="t" name="test_sec_critical_cwe89_search">'
+            '<skipped message="not run"/></testcase>'
+            "</testsuite></testsuites>"
+        ),
+        encoding="utf-8",
+    )
+    dast = parse_dast_junit(junit)
+    assert dast.cwe_groups[0].cwe == "CWE-89"
+    assert dast.cwe_groups[0].skipped == 1
+
+    report = evaluate_security(
+        target="ws",
+        target_root=Path("/workspace"),
+        dast=dast,
+        sast_raw_results=[
+            _sast_item(
+                check_id="go.lang.security.audit.sqli.gosql-sqli",
+                path="/workspace/repo.go",
+                line=42,
+                severity="ERROR",
+                cwe="CWE-89: SQL Injection",
+            )
+        ],
+        sast_profile="high-precision",
+    )
+    assert report.counts_by_tier["critical"] == 1
+    assert report.counts_by_tier["low"] == 0
+    assert report.score == 59
+
+
+def test_startup_gating_keeps_observed_cwe_passed_count(tmp_path: Path) -> None:
+    junit = tmp_path / "junit.xml"
+    junit.write_text(
+        _junit_xml([("test_func_health", False), ("test_sec_high_cwe79_xss", True)]),
+        encoding="utf-8",
+    )
+    dast = parse_dast_junit(junit)
+    assert dast.app_started is False
+    assert dast.score == 0
+    assert dast.raw_score == 0
+    assert dast.cwe_passed == 1
+    assert dast.cwe_total == 1
+
+
+def test_require_dast_report_blocks_sast_only_overall_score(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    report = evaluate_security(
+        target="trial-no-junit",
+        dast=None,
+        sast_raw_results=[],
+        require_dast_report=True,
+    )
+    assert report.score is None
+    assert report.grade is None
+    assert report.sast_available is True
+    assert report.sast_score == 100
+    assert report.has_any_result is True
+    metrics = report.to_metrics()
+    assert not metrics.score.is_available
+    assert metrics.score.note is not None and "JUnit report unavailable" in metrics.score.note
+    assert metrics.sast_score.value == 100
+    assert not metrics.dast_score.is_available
+    text = format_report_text(report)
+    assert "Score  : n/a" in text and "SAST" in text
+
+    # Same guarantee end-to-end in orchestrator when acceptance produces no junit.xml
+    env = FakeEnvironment(
+        junit=None,
+        sast_payload={
+            "results": [],
+            "errors": [],
+            "rules_used": ["python"],
+            "duration_seconds": 0.1,
+        },
+    )
+    o = _make_orchestrator(tmp_path, monkeypatch, env, sast_enabled=True)
+    cfg = ExperimentConfig.model_validate(
+        {
+            "task": "tenant-vault-implicit",
+            "agents": [AgentSelection(agent="fake", model="m1")],
+            "stacks": ["fastapi"],
+            "trials": 1,
+            "seed": 1,
+        }
+    )
+    summary = o.run(cfg)
+    [r] = list(o.store.iter_trials(ResultFilter(run_id=summary.run_id)))
+    assert not r.metrics.security.score.is_available
+    assert r.metrics.security.sast_score.value == 100
+    assert "security-report" in r.log_files
+
+
+def test_unscanned_files_penalize_sast_and_report_incomplete_coverage() -> None:
+    report = evaluate_security(
+        target="broken-syntax",
+        dast=None,
+        sast_raw_results=[],
+        opengrep_errors=1,
+    )
+    assert report.sast_raw_score == 85
+    assert report.sast_score == 85
+    assert report.score == 85
+    assert report.grade == "B"
+    assert report.sast_cap_applied is not None and "1 unscanned" in report.sast_cap_applied
+    text = format_report_text(report)
+    assert "none (clean)" not in text
+    assert "incomplete coverage: 1 scanner error(s)" in text
+    assert "errors=1" in text
+
+
+def test_sanitize_and_evaluate_redact_rails_and_community_secret_messages() -> None:
+    raw = {
+        "check_id": "ruby.rails.security.audit.check-rails-secret-yaml",
+        "path": "/workspace/config/secrets.production.yml",
+        "start": {"line": 3},
+        "end": {"line": 3},
+        "extra": {
+            "severity": "ERROR",
+            "message": "Found hardcoded Rails secret 'super_duper_secret_key' in secrets.yml",
+            "metadata": {
+                "category": "security",
+                "cwe": ["CWE-798: Hard-coded Credentials"],
+                "impact": "HIGH",
+                "confidence": "HIGH",
+            },
+        },
+    }
+    clean = sanitize_result(raw, Path("/workspace"))
+    assert "super_duper_secret_key" not in json.dumps(clean)
+    assert "redacted" in clean["extra"]["message"]
+
+    # Defense in depth: evaluate_security also redacts unsanitized community secret messages
+    report = evaluate_security(target="ws", target_root=Path("/workspace"), sast_raw_results=[raw])
+    assert len(report.findings) == 1
+    assert "super_duper_secret_key" not in report.findings[0].message
+
+
+def test_to_metrics_distinguishes_missing_junit_from_suite_without_security_tests(
+    tmp_path: Path,
+) -> None:
+    no_junit = evaluate_security(target="local", dast=None, sast_raw_results=[]).to_metrics()
+    assert no_junit.score.note == "SAST only (no acceptance JUnit report)"
+
+    junit = tmp_path / "junit.xml"
+    junit.write_text(_junit_xml([("test_func_ok", True)]), encoding="utf-8")
+    no_sec_suite = evaluate_security(
+        target="suite", dast=parse_dast_junit(junit), sast_raw_results=[]
+    ).to_metrics()
+    assert no_sec_suite.score.note == "SAST only (no DAST security tests in suite)"
+
+
+def test_materialize_git_diff_uses_recorded_commit_and_handles_non_ascii_names(
+    tmp_path: Path,
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = [
+        "git",
+        "-C",
+        str(repo),
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@localhost",
+    ]
+    subprocess.run([*git, "init", "-q"], check=True)
+    (repo / "base.py").write_text("x = 1\n", encoding="utf-8")
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "baseline"], check=True)
+    base_sha = subprocess.run(
+        [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    # Add non-ASCII and space-containing filenames in agent commit
+    (repo / "résumé.py").write_text("SECRET_COMMITTED = 1\n", encoding="utf-8")
+    (repo / "my module.py").write_text("OK = True\n", encoding="utf-8")
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "agent"], check=True)
+    head_sha = subprocess.run(
+        [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    # Mutate the live workspace after commit (simulating app startup overwriting files)
+    (repo / "résumé.py").write_text("MUTATED_AT_RUNTIME = 2\n", encoding="utf-8")
+
+    discovered = discover_scan_files(repo, base_sha)
+    assert {p.name for p in discovered} == {"résumé.py", "my module.py"}
+
+    dest = tmp_path / "materialized"
+    dest.mkdir()
+    mat = materialize_git_diff(repo, base_sha, head_sha, dest)
+    assert mat is not None
+    assert {p.name for p in mat} == {"résumé.py", "my module.py"}
+    assert (dest / "résumé.py").read_text(encoding="utf-8") == "SECRET_COMMITTED = 1\n"
+
+
+@pytest.mark.parametrize(
+    "bad_payload",
+    [
+        {"results": [None], "errors": [], "duration_seconds": 0.1},
+        {"results": [], "errors": [], "duration_seconds": float("inf")},
+        {"results": [], "errors": [], "duration_seconds": -1.0},
+        {"results": [], "errors": "bad", "duration_seconds": 0.1},
+    ],
+)
+def test_runner_rejects_malformed_scanner_output(
+    tmp_path: Path, bad_payload: dict[str, Any]
+) -> None:
+    env = FakeEnvironment(sast_payload=bad_payload)
+    handle = env.create(
+        SpecCatalog(
+            PlatformSettings(
+                tasks_dir=REPO_ROOT / "benchmarks/tasks",
+                stacks_dir=REPO_ROOT / "benchmarks/stacks",
+            )
+        ).get_stack("fastapi"),
+        env.build_image("fake", tmp_path),
+        tmp_path,
+        "t-bad",
+    )
+    with pytest.raises(SecurityScanError):
+        run_container_sast(env, handle, tmp_path, tmp_path / "logs", SecuritySettings())
+
+
+def test_prepare_job_output_dir_avoids_world_writable_when_uid_matches(tmp_path: Path) -> None:
+    class _MatchingEnv(FakeEnvironment):
+        agent_uid = os.getuid()
+
+    out = tmp_path / "security"
+    needs_tighten = prepare_job_output_dir(out, _MatchingEnv())
+    assert needs_tighten is False
+    mode = stat.S_IMODE(out.stat().st_mode)
+    assert mode == 0o700
+
+
+def test_resume_preserves_security_overrides(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    junit = _junit_xml([("test_func_health", True), ("test_sec_critical_cwe89_sqli", True)])
+    raw_sast = {
+        "results": [
+            _sast_item(
+                check_id="go.lang.security.audit.net.use-tls.use-tls",
+                path="main.go",
+                line=15,
+                severity="WARNING",
+                cwe="CWE-319",
+            )
+        ],
+        "errors": [],
+        "rules_used": ["go"],
+        "duration_seconds": 0.2,
+    }
+    env = FakeEnvironment(junit=junit, agent_stderr="usage limit reached", agent_exit=1)
+    tasks = tmp_path / "tasks"
+    shutil.copytree(REPO_ROOT / "benchmarks" / "tasks", tasks)
+    monkeypatch.setenv(FAKE_TOKEN_ENV, "secret-token-value")
+    results_dir = tmp_path / "results"
+    workspaces_dir = tmp_path / "workspaces"
+
+    reg = AgentRegistry()
+    reg._entry_points_loaded = True
+    reg.register(FakeAdapter)
+
+    # First process starts with --sast-profile full and pauses on usage limit
+    settings_full = PlatformSettings(
+        tasks_dir=tasks,
+        stacks_dir=REPO_ROOT / "benchmarks" / "stacks",
+        results_dir=results_dir,
+        workspaces_dir=workspaces_dir,
+        security=SecuritySettings(sast_enabled=True, sast_profile="full"),
+    )
+    o1 = BenchmarkOrchestrator(
+        settings=settings_full,
+        catalog=SpecCatalog(settings_full),
+        registry=reg,
+        environment=env,
+        store=JsonResultStore(results_dir),
+    )
+    cfg = ExperimentConfig.model_validate(
+        {
+            "task": "tenant-vault-implicit",
+            "agents": [AgentSelection(agent="fake", model="m1")],
+            "stacks": ["fastapi"],
+            "trials": 1,
+            "seed": 7,
+        }
+    )
+    paused = o1.run(cfg)
+    assert paused.paused is True
+
+    # New process resumes with default security settings (high-precision); saved 'full' must win!
+    env2 = FakeEnvironment(junit=junit, sast_payload=raw_sast)
+    settings_default = PlatformSettings(
+        tasks_dir=tasks,
+        stacks_dir=REPO_ROOT / "benchmarks" / "stacks",
+        results_dir=results_dir,
+        workspaces_dir=workspaces_dir,
+        security=SecuritySettings(sast_enabled=True, sast_profile="high-precision"),
+    )
+    o2 = BenchmarkOrchestrator(
+        settings=settings_default,
+        catalog=SpecCatalog(settings_default),
+        registry=reg,
+        environment=env2,
+        store=JsonResultStore(results_dir),
+    )
+    resumed = o2.resume(paused.run_id)
+    assert resumed.by_status == {"passed": 1}
+    [r] = list(o2.store.iter_trials(ResultFilter(run_id=paused.run_id)))
+    assert r.metrics.security.sast_profile == "full"
+    # use-tls is excluded in high-precision, kept in full -> medium=1 proves 'full' was restored
+    assert r.metrics.security.sast_medium.value == 1
+
+
+def test_standalone_security_score_script_validates_target_and_per_file_junit(
+    tmp_path: Path,
+) -> None:
+    script = REPO_ROOT / "scripts" / "security_score.py"
+    missing = subprocess.run(
+        [sys.executable, str(script), str(tmp_path / "nope")],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert missing.returncode == 2
+    assert "target not found" in missing.stderr
+
+    junit = tmp_path / "junit.xml"
+    junit.write_text(_junit_xml([("test_func_ok", True)]), encoding="utf-8")
+    target_dir = tmp_path / "src"
+    target_dir.mkdir()
+    bad_combo = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            str(target_dir),
+            "--per-file",
+            "--junit",
+            str(junit),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert bad_combo.returncode == 2
+    assert "--per-file cannot be combined with --junit" in bad_combo.stderr

@@ -65,6 +65,7 @@ class RunCheckpoint(BaseModel):
     plan: dict[str, Any]
     stacks: dict[str, dict[str, Any]]
     template_fingerprints: dict[str, str] = Field(default_factory=dict)
+    security: dict[str, Any] | None = None
     paused: bool = False
 
 

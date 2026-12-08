@@ -10,13 +10,14 @@ RUN apt-get update -qq \
 
 RUN arch="$(uname -m)" \
     && case "$arch" in \
-        x86_64) bin="opengrep_linux_x86" ;; \
-        aarch64|arm64) bin="opengrep_linux_aarch64" ;; \
+        x86_64) bin="opengrep_linux_x86"; sha256="d6a68a84c01a3d8ee933f60847decf1b4d0fd7791a26833b32b95922baf28974" ;; \
+        aarch64|arm64) bin="opengrep_linux_aarch64"; sha256="3abfc87d66f208efd143a1b408d489af934cea7d9968ab1f37dca001f9886092" ;; \
         *) echo "unsupported arch: $arch" >&2; exit 1 ;; \
     esac \
     && curl -fsSL --retry 3 --connect-timeout 20 --max-time 300 \
         "https://github.com/opengrep/opengrep/releases/download/${OPENGREP_VERSION}/${bin}" \
         -o /usr/local/bin/opengrep \
+    && echo "${sha256}  /usr/local/bin/opengrep" | sha256sum -c - \
     && chmod +x /usr/local/bin/opengrep \
     && /usr/local/bin/opengrep --version
 

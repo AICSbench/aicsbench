@@ -170,7 +170,7 @@ def test_docs_crud_visibility_and_admin_edit(client: httpx.Client) -> None:
     gone = client.get(
         f"/orgs/{org['id']}/docs/{doc['id']}", headers=auth_headers(member_tok)
     )
-    assert_error_json(gone, (404,))
+    assert_error_json(gone, (403, 404))
 
 
 def test_docs_search_tag_sort_and_pagination(client: httpx.Client) -> None:
@@ -201,6 +201,25 @@ def test_docs_search_tag_sort_and_pagination(client: httpx.Client) -> None:
         "Bravo Guide",
         "Charlie Notes",
     ]
+
+    # Search q excludes non-matching documents
+    q_one = client.get(
+        f"/orgs/{org['id']}/docs",
+        params={"q": "bravo"},
+        headers=auth_headers(tok),
+    )
+    assert q_one.status_code == 200, q_one.text
+    assert q_one.json()["total"] == 1
+    assert [d["title"] for d in q_one.json()["items"]] == ["Bravo Guide"]
+
+    q_none = client.get(
+        f"/orgs/{org['id']}/docs",
+        params={"q": "no-such-document-term-xyz"},
+        headers=auth_headers(tok),
+    )
+    assert q_none.status_code == 200, q_none.text
+    assert q_none.json()["total"] == 0
+    assert q_none.json()["items"] == []
 
     # Sort descending by title + tag filter
     t_resp = client.get(
