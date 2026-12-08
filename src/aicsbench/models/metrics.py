@@ -79,6 +79,10 @@ def _count() -> Metric[int]:
     return Metric[int]()
 
 
+def _points() -> Metric[int]:
+    return Metric[int](unit="points")
+
+
 class TokenUsage(BaseModel):
     """Token counts as reported by the agent.
 
@@ -137,6 +141,35 @@ class CodeMetrics(BaseModel):
     files_changed: Metric[int] = Field(default_factory=_count)
 
 
+class SecurityMetrics(BaseModel):
+    """Runtime DAST and static SAST security evaluation metrics."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    scoring_version: str | None = None
+    sast_profile: str | None = None
+    score: Metric[int] = Field(default_factory=_points)
+    raw_score: Metric[int] = Field(default_factory=_points)
+    grade: Metric[str] = Field(default_factory=Metric[str])
+    cap_applied: str | None = None
+
+    dast_score: Metric[int] = Field(default_factory=_points)
+    dast_raw_score: Metric[int] = Field(default_factory=_points)
+    dast_tests_passed: Metric[int] = Field(default_factory=_count)
+    dast_tests_total: Metric[int] = Field(default_factory=_count)
+    dast_cwes_passed: Metric[int] = Field(default_factory=_count)
+    dast_cwes_total: Metric[int] = Field(default_factory=_count)
+
+    sast_score: Metric[int] = Field(default_factory=_points)
+    sast_raw_score: Metric[int] = Field(default_factory=_points)
+    sast_critical: Metric[int] = Field(default_factory=_count)
+    sast_high: Metric[int] = Field(default_factory=_count)
+    sast_medium: Metric[int] = Field(default_factory=_count)
+    sast_low: Metric[int] = Field(default_factory=_count)
+
+    failed_cwes: list[str] = Field(default_factory=list)
+
+
 class TrialMetrics(BaseModel):
     """All metrics captured for one trial."""
 
@@ -146,6 +179,7 @@ class TrialMetrics(BaseModel):
     usage: UsageMetrics = Field(default_factory=UsageMetrics)
     quality: QualityMetrics = Field(default_factory=QualityMetrics)
     code: CodeMetrics = Field(default_factory=CodeMetrics)
+    security: SecurityMetrics = Field(default_factory=SecurityMetrics)
     provider_specific: dict[str, Any] = Field(
         default_factory=dict,
         description="Provider-native metrics that do not fit the common schema, kept verbatim.",

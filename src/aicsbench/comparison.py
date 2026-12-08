@@ -87,6 +87,9 @@ class ComparisonRow:
     mean_cost_usd: float | None
     cost_samples: int
     low_confidence: bool
+    mean_security_score: float | None = None
+    mean_security_raw_score: float | None = None
+    security_samples: int = 0
 
 
 def _join_axes(axes: list[str], *, plural: bool) -> str:
@@ -237,6 +240,20 @@ def compare_trials(
             and trial.metrics.usage.cost.is_available
             and trial.metrics.usage.cost.value is not None
         ]
+        sec_scores = [
+            trial.metrics.security.score.value
+            for trial in group
+            if not trial.rate_limited
+            and trial.metrics.security.score.is_available
+            and trial.metrics.security.score.value is not None
+        ]
+        sec_raw_scores = [
+            trial.metrics.security.raw_score.value
+            for trial in group
+            if not trial.rate_limited
+            and trial.metrics.security.raw_score.is_available
+            and trial.metrics.security.raw_score.value is not None
+        ]
         rows.append(
             ComparisonRow(
                 value=" + ".join(values),
@@ -252,6 +269,9 @@ def compare_trials(
                 mean_cost_usd=mean(costs) if costs else None,
                 cost_samples=len(costs),
                 low_confidence=len(group) < min_trials,
+                mean_security_score=mean(sec_scores) if sec_scores else None,
+                mean_security_raw_score=mean(sec_raw_scores) if sec_raw_scores else None,
+                security_samples=len(sec_scores),
             )
         )
     return sorted(

@@ -11,6 +11,7 @@ acceptance tests run afterwards in a separate tester container.
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import platform
@@ -21,6 +22,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from pathlib import Path
+from typing import Any
 
 from packaging.version import InvalidVersion, Version
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -67,6 +69,8 @@ from aicsbench.orchestrator.plan import ExperimentPlan, PlannedTrial, build_plan
 from aicsbench.orchestrator.policy import apply_auth_policy
 from aicsbench.orchestrator.timing import Stopwatch, utcnow
 from aicsbench.progress import AgentHeartbeat, format_duration
+from aicsbench.security.runner import run_container_sast
+from aicsbench.security.scoring import DastSummary, evaluate_security, parse_dast_junit
 from aicsbench.storage.base import ResultFilter, ResultStore, RunCheckpoint
 from aicsbench.submission.suite import suite_sha256
 
@@ -545,6 +549,7 @@ class BenchmarkOrchestrator:
             original_prompt = self.render_prompt(task, stack)
             prompt = original_prompt
             attempts: list[AgentRunResult] = []
+            last_junit: Path | None = None
             agent_start = wall.mark("agent_start")
             for attempt in range(config.max_repairs + 1):
                 attempt_dir = log_dir if attempt == 0 else log_dir / f"repair-{attempt}"
@@ -596,6 +601,7 @@ class BenchmarkOrchestrator:
                 quality, test_logs, tester_ok, feedback = self.run_acceptance_tests(
                     task, stack, handle, attempt_dir, plan
                 )
+                last_junit = test_logs.get("acceptance-junit")
                 quality.repair_iterations = Metric[int].of(attempt, MetricSource.MEASURED)
                 result.metrics.quality = quality
                 prefix = "" if attempt == 0 else f"repair-{attempt}-"
@@ -621,6 +627,13 @@ class BenchmarkOrchestrator:
                     f"{original_prompt}\n\nYour previous implementation failed the acceptance "
                     f"tests. Repair the existing workspace. Test failures:\n{feedback}"
                 )
+
+            if result.status not in (
+                TrialStatus.RATE_LIMITED,
+                TrialStatus.INFRA_ERROR,
+                TrialStatus.CANCELLED,
+            ):
+                self._evaluate_security(trial, handle, workspace, log_dir, last_junit, result)
 
         except (ExecutionEnvironmentError, ConfigurationError, AgentExecutionError) as exc:
             log.error("trial %s failed: %s", trial.trial_id, exc)
@@ -898,6 +911,85 @@ class BenchmarkOrchestrator:
         # suite. Failing tests are a normal ending (pytest exits 1 for them).
         finished = not res.timed_out and res.exit_code in spec.completed_exit_codes
         return quality, files, finished, "\n".join(summary.failure_details)[:4000]
+
+    def _evaluate_security(
+        self,
+        trial: PlannedTrial,
+        handle: EnvironmentHandle,
+        workspace: Path,
+        log_dir: Path,
+        junit_path: Path | None,
+        result: TrialResult,
+    ) -> None:
+        """Compute Runtime DAST (from JUnit) and optional containerized Opengrep SAST metrics.
+
+        Runs outside the agent timer and never alters ``result.status``: if the
+        SAST scanner fails or is disabled, SAST metrics remain explicitly unavailable.
+        """
+        dast: DastSummary | None = None
+        if junit_path is not None and junit_path.is_file():
+            try:
+                dast = parse_dast_junit(junit_path)
+            except Exception as exc:  # malformed XML must never crash a trial
+                log.warning(
+                    "trial %s: failed to parse DAST security metrics from %s (%s)",
+                    trial.trial_id,
+                    junit_path,
+                    exc,
+                )
+
+        sast_raw: list[dict[str, Any]] | None = None
+        sast_duration = 0.0
+        rules_used: list[str] = []
+        opengrep_errors = 0
+        sast_unavailable_reason: str | None = None
+
+        if self.settings.security.sast_enabled:
+            _phase(trial.trial_id, "running SAST security scan")
+            try:
+                sast = run_container_sast(
+                    self.environment, handle, workspace, log_dir, self.settings.security
+                )
+                sast_raw = sast.raw_results
+                sast_duration = sast.duration_seconds
+                rules_used = sast.rules_used
+                opengrep_errors = sast.opengrep_errors
+                result.log_files.update({k: str(v) for k, v in sast.log_files.items()})
+            except Exception as exc:  # scanner failure must never fail the trial
+                log.warning(
+                    "trial %s: SAST security scan failed (%s); leaving SAST metrics unavailable",
+                    trial.trial_id,
+                    exc,
+                )
+                sast_unavailable_reason = f"SAST scan failed: {exc}"
+        else:
+            sast_unavailable_reason = "SAST scanning disabled"
+
+        report = evaluate_security(
+            target=trial.trial_id,
+            target_root=Path("/workspace"),
+            dast=dast,
+            sast_raw_results=sast_raw,
+            sast_duration_seconds=sast_duration,
+            rules_used=rules_used,
+            opengrep_errors=opengrep_errors,
+            sast_profile=self.settings.security.sast_profile,
+            sast_unavailable_reason=sast_unavailable_reason,
+        )
+        result.metrics.security = report.to_metrics()
+        if report.has_any_result:
+            report_path = log_dir / "security-report.json"
+            try:
+                report_path.write_text(
+                    json.dumps(report.to_dict(), indent=2, ensure_ascii=False, allow_nan=False)
+                    + "\n",
+                    encoding="utf-8",
+                )
+                result.log_files["security-report"] = str(report_path)
+            except OSError as exc:
+                log.warning(
+                    "trial %s: failed to write security-report.json (%s)", trial.trial_id, exc
+                )
 
 
 def _combined_usage(attempts: list[AgentRunResult]) -> UsageMetrics:

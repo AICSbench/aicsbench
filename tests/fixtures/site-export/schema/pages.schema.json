@@ -302,6 +302,35 @@
         "success_rate": {
           "title": "Success Rate",
           "type": "number"
+        },
+        "mean_security_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mean Security Score"
+        },
+        "mean_security_raw_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Mean Security Raw Score"
+        },
+        "security_samples": {
+          "default": 0,
+          "title": "Security Samples",
+          "type": "integer"
         }
       },
       "required": [

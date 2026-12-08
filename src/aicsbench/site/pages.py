@@ -96,6 +96,9 @@ def to_row(row: ComparisonRow) -> Row:
         cost_samples=row.cost_samples,
         low_confidence=row.low_confidence,
         success_rate=row.passed / row.trials,
+        mean_security_score=row.mean_security_score,
+        mean_security_raw_score=row.mean_security_raw_score,
+        security_samples=row.security_samples,
     )
 
 

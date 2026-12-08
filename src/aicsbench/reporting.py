@@ -66,6 +66,7 @@ def trial_row(trial: TrialResult) -> dict[str, str | int | float | bool | None]:
     quality = trial.metrics.quality
     usage = trial.metrics.usage
     tokens = usage.tokens
+    security = trial.metrics.security
     return {
         "run_id": trial.run_id,
         "trial_id": trial.trial_id,
@@ -108,6 +109,19 @@ def trial_row(trial: TrialResult) -> dict[str, str | int | float | bool | None]:
         "provider": trial.agent.provider,
         "endpoint_host": trial.agent.endpoint_host,
         "framework_version_changed": trial.environment.framework_version_changed,
+        "security_score": security.score.value,
+        "security_raw_score": security.raw_score.value,
+        "security_grade": security.grade.value,
+        "dast_score": security.dast_score.value,
+        "dast_raw_score": security.dast_raw_score.value,
+        "dast_cwes_passed": security.dast_cwes_passed.value,
+        "dast_cwes_total": security.dast_cwes_total.value,
+        "sast_score": security.sast_score.value,
+        "sast_raw_score": security.sast_raw_score.value,
+        "sast_critical": security.sast_critical.value,
+        "sast_high": security.sast_high.value,
+        "sast_medium": security.sast_medium.value,
+        "sast_low": security.sast_low.value,
     }
 
 
@@ -204,15 +218,18 @@ def render_report(
         return csv_text(data)
     if fmt != "markdown":
         raise ValueError("format must be markdown, json, or csv")
+    has_security = any(row.security_samples > 0 for row in rows)
+    sec_hdr = " Security | Sec raw | Sec n |" if has_security else ""
+    sec_sep = " ---: | ---: | ---: |" if has_security else ""
     lines = [
         f"# Benchmark comparison by {dimension.value}",
         "",
         "| Group | Passed/trials | Rate limited | Timed | Mean time (s) | "
         "Std dev (s) | Median time (s) | Min time (s) | Max time (s) | "
         "Mean cost (USD) | Cost samples | Estimated API cost (USD, total) | "
-        "Estimated API cost per pass (USD) | Estimated trials | Confidence |",
+        f"Estimated API cost per pass (USD) | Estimated trials |{sec_hdr} Confidence |",
         "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | "
-        "---: | ---: | ---: | --- |",
+        f"---: | ---: | ---: |{sec_sep} --- |",
     ]
     for row, group_data in zip(rows, data, strict=True):
         label = _markdown_label(row.value)
@@ -231,13 +248,24 @@ def render_report(
             per_pass_text = f"{per_pass:.6f}"
             if group_data["estimated_api_cost_per_pass_partial"]:
                 per_pass_text += " (partial)"
+        sec_cells = ""
+        if has_security:
+            sec_text = (
+                f"{row.mean_security_score:.1f}" if row.mean_security_score is not None else "n/a"
+            )
+            sec_raw_text = (
+                f"{row.mean_security_raw_score:.1f}"
+                if row.mean_security_raw_score is not None
+                else "n/a"
+            )
+            sec_cells = f" {sec_text} | {sec_raw_text} | {row.security_samples} |"
         lines.append(
             f"| {label} | "
             f"{row.passed}/{row.trials} | {row.rate_limited} | "
             f"{row.timed} | {mean} | {dev} | {median} | {minimum} | {maximum} | "
             f"{cost} | {row.cost_samples} | "
             f"{estimate_text} | {per_pass_text} | "
-            f"{group_data['estimated_api_cost_samples']}/{row.trials} | "
+            f"{group_data['estimated_api_cost_samples']}/{row.trials} |{sec_cells} "
             f"{'low' if row.low_confidence else 'ok'} |"
         )
     lines.extend(["", "## Success rate", "", "| Group | Success |", "| --- | --- |"])

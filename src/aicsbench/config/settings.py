@@ -41,6 +41,28 @@ class DockerSettings(BaseModel):
     docker_binary: str = "docker"
 
 
+class SecuritySettings(BaseModel):
+    """Post-trial security evaluation settings (Runtime DAST + Opengrep SAST)."""
+
+    sast_enabled: bool = Field(
+        default=True,
+        description="Run the containerized Opengrep SAST scanner on the trial's git diff.",
+    )
+    sast_profile: Literal["high-precision", "full"] = Field(
+        default="high-precision",
+        description="SAST rule filter: 'high-precision' excludes REST-API false positives.",
+    )
+    sast_image: str | None = Field(
+        default=None,
+        description="Optional prebuilt Opengrep scanner image overriding the bundled Dockerfile.",
+    )
+    sast_timeout_seconds: int = Field(
+        default=180,
+        ge=10,
+        description="Maximum time a single SAST scan job may run.",
+    )
+
+
 class PlatformSettings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="BENCHMARK_", env_nested_delimiter="__", extra="ignore"
@@ -59,3 +81,4 @@ class PlatformSettings(BaseSettings):
     log_level: str = "INFO"
     log_format: Literal["json", "text"] = "text"
     docker: DockerSettings = Field(default_factory=DockerSettings)
+    security: SecuritySettings = Field(default_factory=SecuritySettings)

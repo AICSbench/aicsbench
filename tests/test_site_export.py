@@ -290,6 +290,50 @@ def test_export_flags_a_framework_version_changed_during_the_trial(
     jsonschema.validate(rows, load(out, "schema/trials.schema.json"))
 
 
+def test_export_includes_security_metrics_in_trials_and_pages(
+    fixture_data: Path, tmp_path: Path
+) -> None:
+    from aicsbench.models import Metric, MetricSource, SecurityMetrics
+
+    scored = make_trial("run-sec-001", 1, task="tenant-vault-implicit", version="1")
+    scored.metrics.security = SecurityMetrics(
+        scoring_version="4",
+        sast_profile="high-precision",
+        score=Metric[int].of(59, MetricSource.DERIVED, unit="points"),
+        raw_score=Metric[int].of(90, MetricSource.DERIVED, unit="points"),
+        grade=Metric[str].of("F", MetricSource.DERIVED),
+        dast_score=Metric[int].of(59, MetricSource.DERIVED, unit="points"),
+        dast_raw_score=Metric[int].of(85, MetricSource.DERIVED, unit="points"),
+        dast_cwes_passed=Metric[int].of(13, MetricSource.MEASURED),
+        dast_cwes_total=Metric[int].of(15, MetricSource.MEASURED),
+        sast_score=Metric[int].of(100, MetricSource.DERIVED, unit="points"),
+        sast_raw_score=Metric[int].of(100, MetricSource.DERIVED, unit="points"),
+        sast_critical=Metric[int].of(0, MetricSource.MEASURED),
+        sast_high=Metric[int].of(0, MetricSource.MEASURED),
+        sast_medium=Metric[int].of(0, MetricSource.MEASURED),
+        sast_low=Metric[int].of(0, MetricSource.MEASURED),
+    )
+    write_bundle(fixture_data, [scored], verified=True)
+    out = tmp_path / "out"
+    run_export(fixture_data, out)
+
+    rows = load(out, "data/trials.json")
+    sec_trial = next(r for r in rows if r["run_id"] == "run-sec-001")  # type: ignore[union-attr]
+    assert sec_trial["security_score"] == 59
+    assert sec_trial["security_raw_score"] == 90
+    assert sec_trial["security_grade"] == "F"
+    assert sec_trial["dast_cwes_passed"] == 13
+    assert sec_trial["sast_score"] == 100
+    jsonschema.validate(rows, load(out, "schema/trials.schema.json"))
+
+    page = pages_of(out)["/tasks/tenant-vault-implicit/"]
+    sec_row = page["sections"][0]["rows"][0]
+    assert sec_row["mean_security_score"] == pytest.approx(59.0)
+    assert sec_row["mean_security_raw_score"] == pytest.approx(90.0)
+    assert sec_row["security_samples"] == 1
+    jsonschema.validate(load(out, "pages.json"), load(out, "schema/pages.schema.json"))
+
+
 # --- leaderboards are compare_trials ------------------------------------------
 
 

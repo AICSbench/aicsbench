@@ -16,7 +16,7 @@ import pytest
 
 from aicsbench.agents import AgentRegistry
 from aicsbench.config import AgentSelection, ExperimentConfig, SpecCatalog
-from aicsbench.config.settings import PlatformSettings
+from aicsbench.config.settings import PlatformSettings, SecuritySettings
 from aicsbench.environment import CommandResult
 from aicsbench.errors import ExecutionEnvironmentError, PlanningError
 from aicsbench.models import (
@@ -68,6 +68,7 @@ def env_settings(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PlatformSet
         stacks_dir=REPO_ROOT / "benchmarks" / "stacks",
         results_dir=tmp_path / "results",
         workspaces_dir=tmp_path / "workspaces",
+        security=SecuritySettings(sast_enabled=False),
     )
 
 

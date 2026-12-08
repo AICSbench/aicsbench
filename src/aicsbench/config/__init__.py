@@ -9,7 +9,7 @@ from aicsbench.config.experiment import (
     ToolingConfig,
 )
 from aicsbench.config.loader import SpecCatalog, load_experiment, load_stack, load_task
-from aicsbench.config.settings import DockerSettings, PlatformSettings
+from aicsbench.config.settings import DockerSettings, PlatformSettings, SecuritySettings
 from aicsbench.config.stack import ResourceLimits, ServiceSpec, StackSpec
 from aicsbench.config.task import (
     AcceptanceTests,
@@ -34,6 +34,7 @@ __all__ = [
     "McpServerConfig",
     "PlatformSettings",
     "ResourceLimits",
+    "SecuritySettings",
     "ServiceSpec",
     "SpecCatalog",
     "StackSpec",

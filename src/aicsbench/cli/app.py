@@ -39,6 +39,14 @@ from aicsbench.models.enums import AuthMode, ComparisonDimension, ToolingMode, T
 from aicsbench.models.results import TrialResult
 from aicsbench.orchestrator.orchestrator import BenchmarkOrchestrator, RunSummary, _platform_commit
 from aicsbench.reporting import export_trials, render_report
+from aicsbench.security.scoring import (
+    BUNDLED_BASELINE_RULES,
+    SastProfile,
+    evaluate_security,
+    format_report_text,
+    parse_dast_junit,
+    scan_local,
+)
 from aicsbench.site.export import export_site
 from aicsbench.storage.base import ResultFilter
 from aicsbench.storage.json_store import JsonResultStore
@@ -497,6 +505,20 @@ def run(
     no_shuffle: Annotated[
         bool, typer.Option("--no-shuffle", help="Keep the matrix order (not recommended).")
     ] = False,
+    security_scan: Annotated[
+        Optional[bool],
+        typer.Option(
+            "--security-scan/--no-security-scan",
+            help="Run post-trial Opengrep SAST scan (DAST from JUnit always runs when present).",
+        ),
+    ] = None,
+    sast_profile: Annotated[
+        Optional[str],
+        typer.Option(
+            "--sast-profile",
+            help="SAST rule profile: 'high-precision' (default) or 'full'.",
+        ),
+    ] = None,
     dry_run: Annotated[
         bool, typer.Option("--dry-run", help="Show the trial plan without executing.")
     ] = False,
@@ -549,6 +571,19 @@ def run(
         raise _fail(f"invalid experiment:\n{format_validation_error(exc)}") from None
     except ConfigurationError as exc:
         raise _fail(str(exc)) from None
+
+    sec_updates: dict[str, Any] = {}
+    if security_scan is not None:
+        sec_updates["sast_enabled"] = security_scan
+    if sast_profile is not None:
+        if sast_profile not in ("high-precision", "full"):
+            raise _fail("invalid --sast-profile; choose 'high-precision' or 'full'", 2)
+        sec_updates["sast_profile"] = sast_profile
+    if sec_updates:
+        app_ctx = _ctx(ctx)
+        app_ctx.settings = app_ctx.settings.model_copy(
+            update={"security": app_ctx.settings.security.model_copy(update=sec_updates)}
+        )
 
     orchestrator = _ctx(ctx).orchestrator()
     try:
@@ -618,12 +653,29 @@ def resume(ctx: typer.Context, run_id: str) -> None:
     _print_run_summary(ctx, summary)
 
 
+def _format_security_cell(result: TrialResult) -> str:
+    sec = result.metrics.security
+    if not sec.score.is_available or sec.score.value is None:
+        return "n/a"
+    grade = sec.grade.value or "?"
+    text = f"{sec.score.value}/100 [{grade}]"
+    if (
+        sec.raw_score.is_available
+        and sec.raw_score.value is not None
+        and sec.raw_score.value != sec.score.value
+    ):
+        text += f" (raw {sec.raw_score.value})"
+    return text
+
+
 def _print_trial(result: TrialResult, total: int | None = None) -> None:
     secs = result.metrics.performance.agent_execution_seconds.value
     tests = result.metrics.quality
     detail = f"agent {secs:.0f}s" if secs is not None else "agent n/a"
     if tests.tests_total.is_available:
         detail += f", tests {tests.tests_passed.value}/{tests.tests_total.value}"
+    if result.metrics.security.score.is_available:
+        detail += f", sec {_format_security_cell(result)}"
     if result.rate_limited:
         detail += ", rate limited"
     order = str(result.execution_order + 1) + (f"/{total}" if total is not None else "")
@@ -700,12 +752,25 @@ def results(
     if not rows:
         console.print("No results match.")
         return
-    table = Table(
-        "run", "trial", "task", "agent", "model", "stack", "mode", "auth", "status", "agent time"
-    )
+    has_security = any(r.metrics.security.score.is_available for r in rows)
+    columns = [
+        "run",
+        "trial",
+        "task",
+        "agent",
+        "model",
+        "stack",
+        "mode",
+        "auth",
+        "status",
+        "agent time",
+    ]
+    if has_security:
+        columns.append("security")
+    table = Table(*columns)
     for r in rows:
         secs = r.metrics.performance.agent_execution_seconds
-        table.add_row(
+        cells = [
             r.run_id,
             r.trial_id,
             r.task_id,
@@ -716,7 +781,10 @@ def results(
             r.agent.auth_mode.value,
             r.status.value + (" (rate limited)" if r.rate_limited else ""),
             f"{secs.value:.1f}s" if secs.value is not None else "n/a",
-        )
+        ]
+        if has_security:
+            cells.append(_format_security_cell(r))
+        table.add_row(*cells)
     console.print(table)
 
 
@@ -787,7 +855,8 @@ def compare(
     if not rows:
         console.print("No results match.")
         return
-    table = Table(
+    has_security = any(row.security_samples > 0 for row in rows)
+    headers = [
         " + ".join(dimension.value for dimension in dimensions),
         "pass",
         "limits",
@@ -796,10 +865,13 @@ def compare(
         "sd",
         "cost",
         "cost n",
-        "conf",
-    )
+    ]
+    if has_security:
+        headers.extend(["sec", "sec raw"])
+    headers.append("conf")
+    table = Table(*headers)
     for row in rows:
-        table.add_row(
+        cells = [
             row.value,
             f"{row.passed}/{row.trials}",
             str(row.rate_limited),
@@ -808,8 +880,24 @@ def compare(
             f"{row.stdev_seconds:.1f}s" if row.stdev_seconds is not None else "n/a",
             f"${row.mean_cost_usd:.4f}" if row.mean_cost_usd is not None else "n/a",
             str(row.cost_samples),
-            "low" if row.low_confidence else "ok",
-        )
+        ]
+        if has_security:
+            cells.extend(
+                [
+                    (
+                        f"{row.mean_security_score:.1f}"
+                        if row.mean_security_score is not None
+                        else "n/a"
+                    ),
+                    (
+                        f"{row.mean_security_raw_score:.1f}"
+                        if row.mean_security_raw_score is not None
+                        else "n/a"
+                    ),
+                ]
+            )
+        cells.append("low" if row.low_confidence else "ok")
+        table.add_row(*cells)
     console.print(table)
 
 
@@ -908,6 +996,89 @@ def report(
         typer.echo(render_report(rows, by, fmt, trials), nl=False)
     except (BenchmarkError, ValueError) as exc:
         raise _fail(str(exc)) from None
+
+
+@app.command("security-score")
+def security_score(
+    target: Annotated[
+        Optional[Path],
+        typer.Argument(help="Workspace directory or source file to scan with Opengrep."),
+    ] = None,
+    junit: Annotated[
+        Optional[Path],
+        typer.Option("--junit", help="Path to acceptance junit.xml for Runtime DAST scoring."),
+    ] = None,
+    git_diff: Annotated[
+        Optional[str],
+        typer.Option("--git-diff", help="Only scan files changed since this git ref."),
+    ] = None,
+    opengrep: Annotated[
+        Optional[str],
+        typer.Option("--opengrep", help="Path to local opengrep binary (default: search PATH)."),
+    ] = None,
+    rules_dir: Annotated[
+        Optional[Path],
+        typer.Option("--rules-dir", help="Path to local opengrep-rules checkout."),
+    ] = None,
+    baseline_rules: Annotated[
+        Optional[Path],
+        typer.Option("--baseline-rules", help="Custom baseline rules YAML."),
+    ] = None,
+    no_baseline_rules: Annotated[
+        bool, typer.Option("--no-baseline-rules", help="Disable bundled baseline rules.")
+    ] = False,
+    sast_profile: Annotated[
+        str,
+        typer.Option("--sast-profile", help="SAST profile: 'high-precision' or 'full'."),
+    ] = "high-precision",
+    as_json: Annotated[bool, typer.Option("--json", help="Emit JSON report.")] = False,
+) -> None:
+    """Score a local workspace and/or acceptance JUnit XML for security (DAST + SAST)."""
+    if sast_profile not in ("high-precision", "full"):
+        raise _fail("invalid --sast-profile; choose 'high-precision' or 'full'", 2)
+    profile: SastProfile = "full" if sast_profile == "full" else "high-precision"
+    if target is None and junit is None:
+        raise _fail("provide a target path, --junit, or both", 2)
+    try:
+        if target is None:
+            assert junit is not None
+            dast = parse_dast_junit(junit)
+            report = evaluate_security(
+                target=str(junit),
+                dast=dast,
+                sast_raw_results=None,
+                sast_profile=profile,
+                sast_unavailable_reason="no source target supplied",
+            )
+        else:
+            if not target.exists():
+                raise _fail(f"target not found: {target}", 2)
+            og = opengrep or shutil.which("opengrep") or "opengrep"
+            if shutil.which(og) is None and not Path(og).is_file():
+                raise _fail(f"opengrep binary not found: {og}")
+            baseline = (
+                None
+                if no_baseline_rules
+                else (baseline_rules if baseline_rules is not None else BUNDLED_BASELINE_RULES)
+            )
+            report = scan_local(
+                target,
+                opengrep_bin=og,
+                rules_dir=rules_dir,
+                baseline_rules=baseline,
+                git_diff_base=git_diff,
+                junit_path=junit,
+                sast_profile=profile,
+            )
+    except typer.Exit:
+        raise
+    except Exception as exc:
+        raise _fail(str(exc)) from None
+
+    if as_json:
+        typer.echo(json.dumps(report.to_dict(), indent=2, ensure_ascii=False))
+    else:
+        typer.echo(format_report_text(report))
 
 
 @app.command()
