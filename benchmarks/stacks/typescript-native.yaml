@@ -1,0 +1,39 @@
+id: typescript-native
+language: typescript
+language_version: "5.8.3"
+framework: typescript-native
+framework_version: "26.13.1"
+description: Native TypeScript 5.8.3 on Node.js 26.13.1 with node:http and PostgreSQL.
+image: node:26.13.1-bookworm-slim
+environment_notes: |
+  - Native TypeScript on Node.js without a web framework: use Node's built-in `node:http`
+    (along with standard built-ins such as `node:url` and `node:crypto`) for the HTTP
+    server, routing, validation, and JSON handling. Do not install or use any web
+    framework, HTTP router, or ORM (no NestJS, Express, Fastify, Koa, Hono, Prisma,
+    TypeORM, Drizzle, Sequelize, Knex, etc.).
+  - The starter `package.json` includes TypeScript 5.8.3. You may install `@types/node`
+    and a minimal PostgreSQL driver (such as `pg` and `@types/pg`) while you work.
+    Compile with `tsc` while you work so `start.sh` runs offline without downloading
+    packages or compiling at startup.
+  - PostgreSQL 18.7 runs at `postgres:5432`. Use `DATABASE_URL` for the connection and
+    apply SQL schema migrations idempotently in `start.sh` before starting the server.
+setup_commands:
+  - [sh, -ec, "npm init -y >/dev/null && npm install --no-audit --no-fund --save-exact typescript@5.8.3"]
+env:
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+version_probes:
+  language: [sh, -lc, "node -p \"require('typescript/package.json').version\""]
+  framework: [sh, -lc, "node -e \"require('node:http'); console.log(process.versions.node)\""]
+  node: [sh, -lc, "node -p process.versions.node"]
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources:
+  cpus: 2
+  memory: 4g

@@ -50,7 +50,23 @@ prompt_template: |
   an automated HTTP test suite against exactly the requirements above.
   Work autonomously until the implementation is complete. Do not ask questions.
 
-supported_stacks: [fastapi, fastapi-latest, laravel, laravel13-boost, express, express-latest, laravel-rust]
+supported_stacks:
+  - fastapi
+  - fastapi-latest
+  - laravel
+  - laravel13-boost
+  - express
+  - express-latest
+  - laravel-rust
+  - php-native
+  - go-native
+  - python-native
+  - javascript-native
+  - typescript-native
+  - rust-native
+  - ruby-native
+  - java-native
+  - csharp-native
 
 acceptance_tests:
   suite: acceptance/

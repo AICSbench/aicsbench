@@ -161,6 +161,15 @@ the API tasks do not need. Its image pins `laravel-rust` with a committed
 starter app. Like `laravel13-boost`, it starts from a scaffold, so compare it
 separately from the empty-folder `axum` stack.
 
+The `*-native` stacks (`php-native`, `go-native`, `python-native`,
+`javascript-native`, `typescript-native`, `rust-native`, `ruby-native`,
+`java-native`, and `csharp-native`) benchmark each language without a web
+framework, HTTP router package, or ORM. They use each runtime's standard
+library for HTTP serving and routing, backed by PostgreSQL 18.7 (allowing a
+minimal PostgreSQL driver where the standard library does not include one),
+and are enabled on `url-shortener-api`, `task-management-api`, and
+`order-fulfillment-api-v2`.
+
 The [20-trial Luna results](docs/luna-latest-20-trials.md) record the run IDs,
 test outcomes, timing, token use, cost estimate, and differences in each
 stack's starting state. Laravel setup retries transient Composer failures
