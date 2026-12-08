@@ -3,7 +3,9 @@ name: Multi-Tenant Document Vault & Webhooks API
 version: "1"
 description: >
   Build a persistent multi-tenant JSON REST API for organizations, members,
-  documents with file attachments, share links, audit logs, and webhooks.
+  invitations, documents with revision history, comments, HTML preview, file
+  attachments, share links, org exports, scoped API keys, audit logs, and
+  webhooks.
 
 functional_requirements:
   - >-
@@ -24,8 +26,11 @@ functional_requirements:
     GET /auth/me returns 200 with the authenticated user
     {"id": int, "email": string, "name": string, "role": string}.
     POST /auth/logout logs out the current session and returns 204 with an empty body.
-    Protected endpoints use Authorization: Bearer <token> and return 401 when
-    unauthenticated.
+    POST /auth/change-password accepts {"current_password": string,
+    "new_password": string (8..128 chars)}, returning 401 if current_password does
+    not match, 422 on invalid new_password, or 204 with an empty body after updating
+    the password. Protected endpoints use Authorization: Bearer <token> (or
+    X-API-Key where supported) and return 401 when unauthenticated.
   - >-
     POST /orgs accepts {"name": string (1..120 chars)}, creates an organization with
     the caller as "owner", records audit action "org.created", and returns 201 with
@@ -40,6 +45,24 @@ functional_requirements:
     GET /orgs/{org_id}/members returns 200 with
     {"items": [{"user_id": int, "email": string, "name": string, "role": string}]}
     ordered by user_id ascending for org members (non-members get 403 or 404).
+    PATCH /orgs/{org_id}/members/{user_id} (owner/admin only; regular member gets
+    403) accepts {"role": "member" | "admin"}, updates the member's role, records
+    "member.role_updated", and returns 200 with {"user_id": int, "email": string,
+    "name": string, "role": string}. DELETE /orgs/{org_id}/members/{user_id}
+    (owner/admin only) removes the member from the organization, records
+    "member.removed", and returns 204 with an empty body. The organization owner's
+    role cannot be changed and the owner cannot be removed (return 400, 403, or 409).
+  - >-
+    POST /orgs/{org_id}/invites (owner/admin only; regular member gets 403) accepts
+    {"email": string, "role": "member" | "admin" (default "member"),
+    "expires_in_seconds": int (1..604800, default 86400)}, records "invite.created",
+    and returns 201 with {"id": int, "org_id": int, "email": string, "role": string,
+    "token": string, "expires_at": string}. Email is stored/returned lowercase;
+    invalid input returns 422. POST /invites/{token}/accept (authenticated user)
+    adds the caller to the org with the invited role, marks the invite used, records
+    "invite.accepted", and returns 200 with {"org_id": int, "user_id": int,
+    "role": string}. Return 404 or 410 if unknown, expired, or already used (and 409
+    if already a member).
   - >-
     GET /orgs/{org_id}/audit returns 200 with
     {"items": [{"id": int, "action": string, "actor_id": int, "target_type": string,
@@ -51,7 +74,7 @@ functional_requirements:
     "tags": list of strings (optional, default [], up to 20 tags, each 1..40 chars)}.
     Return 201 with {"id": int, "org_id": int, "owner_id": int, "title": string,
     "content": string, "visibility": string, "tags": [string], "created_at": string,
-    "updated_at": string}, and record "doc.created".
+    "updated_at": string}, record version 1, and record "doc.created".
   - >-
     GET /orgs/{org_id}/docs (any org member) returns 200 with
     {"items": [...], "page": int, "per_page": int, "total": int}. Includes "org"
@@ -65,11 +88,40 @@ functional_requirements:
     are only for their owner; unknown or inaccessible docs return 403 or 404.
   - >-
     PATCH /orgs/{org_id}/docs/{doc_id} updates provided fields (title, content,
-    visibility, tags), records "doc.updated", and returns 200 with the document.
-    Private docs can only be edited by their owner; org docs by their owner or an
-    org owner/admin (other members get 403). DELETE /orgs/{org_id}/docs/{doc_id}
-    uses the same permissions, deletes the doc and its attachments/shares, records
+    visibility, tags), records the next sequential version snapshot, records
+    "doc.updated", and returns 200 with the document. Private docs can only be edited
+    by their owner; org docs by their owner or an org owner/admin (other members get
+    403). DELETE /orgs/{org_id}/docs/{doc_id} uses the same permissions, deletes the
+    doc along with its versions, comments, attachments, and shares, records
     "doc.deleted", and returns 204.
+  - >-
+    GET /orgs/{org_id}/docs/{doc_id}/versions (same read permissions as GET doc)
+    returns 200 with {"items": [{"version": int, "title": string, "content": string,
+    "visibility": string, "tags": [string], "editor_id": int, "created_at": string}]}
+    ordered by version ascending. POST /orgs/{org_id}/docs/{doc_id}/versions/{version}/restore
+    (same edit permissions as PATCH doc) restores title, content, visibility, and
+    tags from that version as a new sequential version, records "doc.restored", and
+    returns 200 with the updated document (404 if version not found).
+  - >-
+    POST /orgs/{org_id}/docs/{doc_id}/comments (same read permissions as GET doc)
+    accepts {"body": string (1..2000 chars)}, records "comment.created", and returns
+    201 with {"id": int, "doc_id": int, "author_id": int, "body": string,
+    "created_at": string}. GET /orgs/{org_id}/docs/{doc_id}/comments (same read
+    permissions as GET doc) returns 200 with {"items": [...]} ordered by id ascending.
+    DELETE /orgs/{org_id}/docs/{doc_id}/comments/{comment_id} (comment author, doc
+    owner, or org owner/admin; other members get 403) deletes the comment and returns
+    204 with an empty body.
+  - >-
+    GET /orgs/{org_id}/docs/{doc_id}/render (same read permissions as GET doc)
+    returns 200 with Content-Type text/html (UTF-8) containing an HTML preview
+    rendering the document's title and content.
+  - >-
+    GET /orgs/{org_id}/export (any org member) accepts query param format ("json" or
+    "csv", default "json"; invalid format returns 422) and exports all documents
+    accessible to the caller in org_id ordered by id ascending. For json, return 200
+    with {"org_id": int, "items": [...]}. For csv, return 200 with Content-Type
+    text/csv, header row id,title,content,visibility,owner_id,tags, and one row per
+    accessible document (joining tags with ";").
   - >-
     POST /orgs/{org_id}/docs/{doc_id}/attachments (same edit permissions as PATCH)
     accepts multipart/form-data field "file" (1 byte to 1,048,576 bytes; empty or
@@ -88,6 +140,27 @@ functional_requirements:
     GET /shares/{token} (no authentication required) returns 200 with
     {"title": string, "content": string} and increments uses while the share is valid
     and below max_uses, otherwise returns 404 or 410.
+  - >-
+    POST /orgs/{org_id}/api-keys (org owner/admin only; regular member gets 403)
+    accepts {"name": string (1..100 chars), "scopes": non-empty list of unique values
+    from ["docs:read", "docs:write", "webhooks:manage"], "expires_in_seconds": int
+    (60..31536000, optional)}, records "api_key.created", and returns 201 with
+    {"id": int, "org_id": int, "name": string, "prefix": string, "key": string,
+    "scopes": [string], "expires_at": string | null, "created_at": string} (invalid
+    input returns 422). GET /orgs/{org_id}/api-keys (owner/admin only) returns 200
+    with {"items": [{"id": int, "org_id": int, "name": string, "prefix": string,
+    "scopes": [string], "expires_at": string | null, "created_at": string}]} ordered
+    by id ascending. DELETE /orgs/{org_id}/api-keys/{key_id} (owner/admin only)
+    revokes/deletes the key, records "api_key.revoked", and returns 204.
+  - >-
+    Requests may authenticate via header X-API-Key: <key> for the key's organization:
+    "docs:read" grants GET on org docs, versions, comments, attachments, render, and
+    export; "docs:write" grants POST/PATCH/DELETE on org docs, restore, comments,
+    attachments, and shares; "webhooks:manage" grants POST/GET/DELETE on org
+    webhooks. API keys access only "org"-visibility documents in their own org_id;
+    when an API key creates a resource or audit entry, record the key creator's user
+    ID as owner_id/editor_id/author_id/actor_id. Missing scope returns 403; invalid,
+    revoked, or expired keys return 401.
   - >-
     POST /orgs/{org_id}/webhooks (org owner/admin only; regular member gets 403)
     accepts {"url": string, "secret": string (16..200 chars)}, records

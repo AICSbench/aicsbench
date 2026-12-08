@@ -16,6 +16,10 @@ def auth_headers(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
+def api_key_headers(key: str) -> dict[str, str]:
+    return {"X-API-Key": key}
+
+
 def assert_error_json(resp: httpx.Response, expected_statuses: tuple[int, ...]) -> Json:
     assert resp.status_code in expected_statuses, (
         f"expected status in {expected_statuses}, got {resp.status_code}: {resp.text[:300]}"
@@ -103,4 +107,25 @@ def create_doc(
         headers=auth_headers(token),
     )
     assert resp.status_code == 201, f"create_doc failed: {resp.status_code} {resp.text}"
+    return resp.json()
+
+
+def create_api_key(
+    client: httpx.Client,
+    token: str,
+    org_id: int,
+    *,
+    name: str = "CI Key",
+    scopes: list[str] | None = None,
+    expires_in_seconds: int | None = None,
+) -> Json:
+    payload: dict[str, Any] = {"name": name, "scopes": scopes or ["docs:read"]}
+    if expires_in_seconds is not None:
+        payload["expires_in_seconds"] = expires_in_seconds
+    resp = client.post(
+        f"/orgs/{org_id}/api-keys",
+        json=payload,
+        headers=auth_headers(token),
+    )
+    assert resp.status_code == 201, f"create_api_key failed: {resp.status_code} {resp.text}"
     return resp.json()

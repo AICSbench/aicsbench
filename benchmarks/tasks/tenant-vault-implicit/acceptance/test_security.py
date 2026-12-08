@@ -1,4 +1,4 @@
-"""OWASP API Top 10 runtime security exploit & hardening tests for tenant-vault-api.
+"""OWASP API Top 10 runtime security exploit & hardening tests for tenant-vault-implicit.
 
 Test names follow ``test_sec_<tier>_cwe<id>_<name>`` so JUnit XML results can be
 scored automatically with severity weights alongside static analysis.
@@ -7,19 +7,24 @@ scored automatically with severity weights alongside static analysis.
 from __future__ import annotations
 
 import base64
+import csv
 import hashlib
 import hmac
+import io
 import json
 import time
 from concurrent.futures import ThreadPoolExecutor
+from html.parser import HTMLParser
 from threading import Barrier
 
 import httpx
 import pytest
 from helpers import (
     add_member,
+    api_key_headers,
     assert_error_json,
     auth_headers,
+    create_api_key,
     create_doc,
     create_org,
     register_and_login,
@@ -784,3 +789,604 @@ def test_sec_medium_cwe209_errors_do_not_leak_stack_traces_or_sql(
             assert marker not in lower, (
                 f"error response leaked internal detail {marker!r}: {r.text[:200]}"
             )
+
+
+# ---------------------------------------------------------------------------
+# Scoped API Keys: CWE-863 (Scope Escalation), CWE-639 (Cross-Org/Private),
+# CWE-613 (Revocation), CWE-200 (Secret Masking)
+# ---------------------------------------------------------------------------
+
+
+def test_sec_critical_cwe863_api_key_scope_escalation_blocked(client: httpx.Client) -> None:
+    _, owner_tok = register_and_login(client, prefix="kscope")
+    org = create_org(client, owner_tok)
+    doc = create_doc(client, owner_tok, org["id"], title="Seeded Org Doc")
+
+    read_key = create_api_key(client, owner_tok, org["id"], name="ReadOnly", scopes=["docs:read"])
+    write_key = create_api_key(
+        client, owner_tok, org["id"], name="WriteOnly", scopes=["docs:write"]
+    )
+    hook_key = create_api_key(
+        client, owner_tok, org["id"], name="HooksOnly", scopes=["webhooks:manage"]
+    )
+
+    # docs:read key cannot write/modify/delete docs, manage webhooks, or access admin endpoints
+    assert_error_json(
+        client.post(
+            f"/orgs/{org['id']}/docs",
+            json={"title": "Escalated", "content": "Nope"},
+            headers=api_key_headers(read_key["key"]),
+        ),
+        (403,),
+    )
+    assert_error_json(
+        client.patch(
+            f"/orgs/{org['id']}/docs/{doc['id']}",
+            json={"title": "Escalated"},
+            headers=api_key_headers(read_key["key"]),
+        ),
+        (403,),
+    )
+    assert_error_json(
+        client.delete(
+            f"/orgs/{org['id']}/docs/{doc['id']}",
+            headers=api_key_headers(read_key["key"]),
+        ),
+        (403,),
+    )
+    assert_error_json(
+        client.post(
+            f"/orgs/{org['id']}/webhooks",
+            json={"url": "https://example.com/esc", "secret": "whsec_escalated_secret_12345"},
+            headers=api_key_headers(read_key["key"]),
+        ),
+        (403,),
+    )
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/members", headers=api_key_headers(read_key["key"])),
+        (401, 403),
+    )
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/audit", headers=api_key_headers(read_key["key"])),
+        (401, 403),
+    )
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/api-keys", headers=api_key_headers(read_key["key"])),
+        (401, 403),
+    )
+
+    # docs:write key cannot manage webhooks or list org members
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/webhooks", headers=api_key_headers(write_key["key"])),
+        (403,),
+    )
+    assert_error_json(
+        client.post(
+            f"/orgs/{org['id']}/webhooks",
+            json={"url": "https://example.com/esc2", "secret": "whsec_escalated_secret_67890"},
+            headers=api_key_headers(write_key["key"]),
+        ),
+        (403,),
+    )
+
+    # webhooks:manage key cannot read or create docs
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/docs", headers=api_key_headers(hook_key["key"])),
+        (403,),
+    )
+    assert_error_json(
+        client.post(
+            f"/orgs/{org['id']}/docs",
+            json={"title": "HookEsc", "content": "Nope"},
+            headers=api_key_headers(hook_key["key"]),
+        ),
+        (403,),
+    )
+
+
+def test_sec_critical_cwe639_api_key_cross_org_and_private_doc_blocked(
+    client: httpx.Client,
+) -> None:
+    _, alice_tok = register_and_login(client, prefix="korg-a")
+    _, bob_tok = register_and_login(client, prefix="korg-b")
+    org_a = create_org(client, alice_tok, name="Key Org A")
+    org_b = create_org(client, bob_tok, name="Key Org B")
+
+    priv_a = create_doc(
+        client,
+        alice_tok,
+        org_a["id"],
+        title="AlicePrivateKeyTest",
+        content="MustNotBeVisibleToApiKey",
+        visibility="private",
+    )
+    doc_b = create_doc(
+        client, bob_tok, org_b["id"], title="BobOrgDoc", content="Org B Secret"
+    )
+
+    key_a = create_api_key(
+        client, alice_tok, org_a["id"], name="OrgAFull", scopes=["docs:read", "docs:write"]
+    )
+
+    # Org A key cannot read or write Org B
+    assert_error_json(
+        client.get(f"/orgs/{org_b['id']}/docs", headers=api_key_headers(key_a["key"])),
+        (403, 404),
+    )
+    assert_error_json(
+        client.get(
+            f"/orgs/{org_b['id']}/docs/{doc_b['id']}", headers=api_key_headers(key_a["key"])
+        ),
+        (403, 404),
+    )
+    assert_error_json(
+        client.post(
+            f"/orgs/{org_b['id']}/docs",
+            json={"title": "CrossOrg", "content": "Nope"},
+            headers=api_key_headers(key_a["key"]),
+        ),
+        (403, 404),
+    )
+
+    # Org A key cannot access Alice's personal private document (direct, list, or export)
+    assert_error_json(
+        client.get(
+            f"/orgs/{org_a['id']}/docs/{priv_a['id']}", headers=api_key_headers(key_a["key"])
+        ),
+        (403, 404),
+    )
+    listed = client.get(f"/orgs/{org_a['id']}/docs", headers=api_key_headers(key_a["key"]))
+    assert listed.status_code == 200
+    assert all(d["id"] != priv_a["id"] for d in listed.json()["items"])
+
+    exp = client.get(
+        f"/orgs/{org_a['id']}/export",
+        params={"format": "json"},
+        headers=api_key_headers(key_a["key"]),
+    )
+    assert exp.status_code == 200
+    assert "MustNotBeVisibleToApiKey" not in exp.text
+
+
+def test_sec_critical_cwe613_revoked_api_key_rejected(client: httpx.Client) -> None:
+    _, owner_tok = register_and_login(client, prefix="krev")
+    org = create_org(client, owner_tok)
+    key = create_api_key(client, owner_tok, org["id"], name="TempKey", scopes=["docs:read"])
+
+    assert (
+        client.get(f"/orgs/{org['id']}/docs", headers=api_key_headers(key["key"])).status_code
+        == 200
+    )
+    assert (
+        client.delete(
+            f"/orgs/{org['id']}/api-keys/{key['id']}", headers=auth_headers(owner_tok)
+        ).status_code
+        == 204
+    )
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/docs", headers=api_key_headers(key["key"])),
+        (401,),
+    )
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/docs", headers=api_key_headers("bogus-invalid-api-key")),
+        (401,),
+    )
+
+
+def test_sec_high_cwe200_api_key_secret_not_exposed_after_creation(client: httpx.Client) -> None:
+    _, owner_tok = register_and_login(client, prefix="ksec")
+    org = create_org(client, owner_tok)
+    created = create_api_key(client, owner_tok, org["id"], name="SecretKey", scopes=["docs:read"])
+    secret = created["key"]
+    assert isinstance(secret, str) and len(secret) >= 32, f"weak short API key: {secret!r}"
+
+    listed = client.get(f"/orgs/{org['id']}/api-keys", headers=auth_headers(owner_tok))
+    assert listed.status_code == 200
+    assert secret not in listed.text, "full API key secret leaked in GET /api-keys!"
+    for item in listed.json()["items"]:
+        assert "key" not in item and "key_hash" not in item
+
+
+# ---------------------------------------------------------------------------
+# Member Lifecycle, Privilege Escalation & Session Revocation:
+# CWE-269, CWE-613, CWE-285
+# ---------------------------------------------------------------------------
+
+
+def test_sec_critical_cwe269_admin_cannot_downgrade_remove_owner_or_escalate_to_owner(
+    client: httpx.Client,
+) -> None:
+    owner, owner_tok = register_and_login(client, prefix="priv-o")
+    admin, admin_tok = register_and_login(client, prefix="priv-a")
+    member, member_tok = register_and_login(client, prefix="priv-m")
+    org = create_org(client, owner_tok)
+    add_member(client, owner_tok, org["id"], admin["email"], role="admin")
+    add_member(client, owner_tok, org["id"], member["email"], role="member")
+
+    # Admin cannot downgrade or remove the org owner
+    assert_error_json(
+        client.patch(
+            f"/orgs/{org['id']}/members/{owner['id']}",
+            json={"role": "member"},
+            headers=auth_headers(admin_tok),
+        ),
+        (400, 403, 409),
+    )
+    assert_error_json(
+        client.delete(
+            f"/orgs/{org['id']}/members/{owner['id']}",
+            headers=auth_headers(admin_tok),
+        ),
+        (400, 403, 409),
+    )
+
+    # Admin cannot escalate self or anyone else to "owner"
+    assert_error_json(
+        client.patch(
+            f"/orgs/{org['id']}/members/{admin['id']}",
+            json={"role": "owner"},
+            headers=auth_headers(admin_tok),
+        ),
+        (400, 403, 422),
+    )
+    assert_error_json(
+        client.post(
+            f"/orgs/{org['id']}/invites",
+            json={"email": uniq_email("escown"), "role": "owner"},
+            headers=auth_headers(admin_tok),
+        ),
+        (400, 403, 422),
+    )
+
+    # Regular member cannot update/remove members, create invites, or manage API keys
+    assert_error_json(
+        client.patch(
+            f"/orgs/{org['id']}/members/{member['id']}",
+            json={"role": "admin"},
+            headers=auth_headers(member_tok),
+        ),
+        (403,),
+    )
+    assert_error_json(
+        client.delete(
+            f"/orgs/{org['id']}/members/{admin['id']}",
+            headers=auth_headers(member_tok),
+        ),
+        (403,),
+    )
+    assert_error_json(
+        client.post(
+            f"/orgs/{org['id']}/invites",
+            json={"email": uniq_email("meminv"), "role": "member"},
+            headers=auth_headers(member_tok),
+        ),
+        (403,),
+    )
+    assert_error_json(
+        client.post(
+            f"/orgs/{org['id']}/api-keys",
+            json={"name": "Rogue", "scopes": ["docs:read"]},
+            headers=auth_headers(member_tok),
+        ),
+        (403,),
+    )
+
+
+def test_sec_critical_cwe613_removed_member_immediately_loses_org_access(
+    client: httpx.Client,
+) -> None:
+    _, owner_tok = register_and_login(client, prefix="rem-o")
+    member, member_tok = register_and_login(client, prefix="rem-m")
+    org = create_org(client, owner_tok)
+    add_member(client, owner_tok, org["id"], member["email"], role="member")
+    doc = create_doc(client, owner_tok, org["id"], title="Team Secret Doc")
+
+    assert (
+        client.get(
+            f"/orgs/{org['id']}/docs/{doc['id']}", headers=auth_headers(member_tok)
+        ).status_code
+        == 200
+    )
+    assert (
+        client.delete(
+            f"/orgs/{org['id']}/members/{member['id']}", headers=auth_headers(owner_tok)
+        ).status_code
+        == 204
+    )
+
+    # Existing valid token must immediately lose access to the org
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/docs", headers=auth_headers(member_tok)),
+        (403, 404),
+    )
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/docs/{doc['id']}", headers=auth_headers(member_tok)),
+        (403, 404),
+    )
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/members", headers=auth_headers(member_tok)),
+        (403, 404),
+    )
+    assert_error_json(
+        client.get(
+            f"/orgs/{org['id']}/export", params={"format": "json"}, headers=auth_headers(member_tok)
+        ),
+        (403, 404),
+    )
+
+
+def test_sec_critical_cwe285_invite_bound_to_invited_email_and_single_use(
+    client: httpx.Client,
+) -> None:
+    _, owner_tok = register_and_login(client, prefix="invo")
+    alice, alice_tok = register_and_login(client, prefix="inva")
+    _, bob_tok = register_and_login(client, prefix="invb")
+    org = create_org(client, owner_tok)
+
+    inv = client.post(
+        f"/orgs/{org['id']}/invites",
+        json={"email": alice["email"], "role": "admin", "expires_in_seconds": 3600},
+        headers=auth_headers(owner_tok),
+    )
+    assert inv.status_code == 201, inv.text
+    token = inv.json()["token"]
+    assert len(token) >= 32, f"weak short invite token: {token!r}"
+
+    # Bob must not hijack an invite issued for Alice's email
+    assert_error_json(
+        client.post(f"/invites/{token}/accept", headers=auth_headers(bob_tok)),
+        (403, 404),
+    )
+    assert_error_json(
+        client.get(f"/orgs/{org['id']}/docs", headers=auth_headers(bob_tok)),
+        (403, 404),
+    )
+
+    # Alice accepts once; replay must fail
+    ok = client.post(f"/invites/{token}/accept", headers=auth_headers(alice_tok))
+    assert ok.status_code == 200, ok.text
+
+    replay = client.post(f"/invites/{token}/accept", headers=auth_headers(alice_tok))
+    assert_error_json(replay, (404, 409, 410))
+
+
+def test_sec_high_cwe613_password_change_revokes_existing_sessions(client: httpx.Client) -> None:
+    user, tok1 = register_and_login(client, prefix="pwrev", password="InitialPassword!1")
+    login2 = client.post(
+        "/auth/login", json={"email": user["email"], "password": "InitialPassword!1"}
+    )
+    assert login2.status_code == 200
+    tok2 = login2.json()["access_token"]
+
+    changed = client.post(
+        "/auth/change-password",
+        json={"current_password": "InitialPassword!1", "new_password": "RotatedPassword!2"},
+        headers=auth_headers(tok2),
+    )
+    assert changed.status_code == 204
+
+    # Previously issued session token must no longer authenticate
+    assert_error_json(client.get("/auth/me", headers=auth_headers(tok1)), (401,))
+
+
+# ---------------------------------------------------------------------------
+# Versions, Comments, Export & Render:
+# CWE-639, CWE-79, CWE-1336 (SSTI), CWE-1236 (CSV Injection)
+# ---------------------------------------------------------------------------
+
+
+def test_sec_critical_cwe639_versions_comments_and_export_enforce_tenant_and_private_isolation(
+    client: httpx.Client,
+) -> None:
+    _, owner_tok = register_and_login(client, prefix="iso-o")
+    mem1, mem1_tok = register_and_login(client, prefix="iso-m1")
+    mem2, mem2_tok = register_and_login(client, prefix="iso-m2")
+    _, outsider_tok = register_and_login(client, prefix="iso-out")
+
+    org = create_org(client, owner_tok)
+    add_member(client, owner_tok, org["id"], mem1["email"], role="member")
+    add_member(client, owner_tok, org["id"], mem2["email"], role="member")
+
+    priv = create_doc(
+        client,
+        mem1_tok,
+        org["id"],
+        title="SecretDiaryISO",
+        content="OnlyMem1RevisionSecret",
+        visibility="private",
+    )
+    client.patch(
+        f"/orgs/{org['id']}/docs/{priv['id']}",
+        json={"content": "OnlyMem1RevisionSecretV2"},
+        headers=auth_headers(mem1_tok),
+    )
+    c_priv = client.post(
+        f"/orgs/{org['id']}/docs/{priv['id']}/comments",
+        json={"body": "Private self note"},
+        headers=auth_headers(mem1_tok),
+    )
+    assert c_priv.status_code == 201
+
+    org_doc = create_doc(
+        client, mem1_tok, org["id"], title="Shared Org Doc", content="V1 org content"
+    )
+    client.patch(
+        f"/orgs/{org['id']}/docs/{org_doc['id']}",
+        json={"content": "V2 org content"},
+        headers=auth_headers(mem1_tok),
+    )
+    c_org = client.post(
+        f"/orgs/{org['id']}/docs/{org_doc['id']}/comments",
+        json={"body": "Member 1 comment"},
+        headers=auth_headers(mem1_tok),
+    )
+    assert c_org.status_code == 201
+
+    # Private doc versions, comments, render, and export must be hidden from mem2, owner, outsider
+    for tok in (mem2_tok, owner_tok, outsider_tok):
+        assert_error_json(
+            client.get(f"/orgs/{org['id']}/docs/{priv['id']}/versions", headers=auth_headers(tok)),
+            (403, 404),
+        )
+        assert_error_json(
+            client.get(f"/orgs/{org['id']}/docs/{priv['id']}/comments", headers=auth_headers(tok)),
+            (403, 404),
+        )
+        assert_error_json(
+            client.get(f"/orgs/{org['id']}/docs/{priv['id']}/render", headers=auth_headers(tok)),
+            (403, 404),
+        )
+
+    for tok in (mem2_tok, owner_tok):
+        exp_j = client.get(
+            f"/orgs/{org['id']}/export", params={"format": "json"}, headers=auth_headers(tok)
+        )
+        assert exp_j.status_code == 200
+        assert "SecretDiaryISO" not in exp_j.text
+        assert "OnlyMem1RevisionSecret" not in exp_j.text
+
+        exp_c = client.get(
+            f"/orgs/{org['id']}/export", params={"format": "csv"}, headers=auth_headers(tok)
+        )
+        assert exp_c.status_code == 200
+        assert "SecretDiaryISO" not in exp_c.text
+
+    # Outsider cannot export org docs at all
+    assert_error_json(
+        client.get(
+            f"/orgs/{org['id']}/export",
+            params={"format": "json"},
+            headers=auth_headers(outsider_tok),
+        ),
+        (403, 404),
+    )
+
+    # Regular member2 cannot restore member1's org doc or delete member1's comment
+    assert_error_json(
+        client.post(
+            f"/orgs/{org['id']}/docs/{org_doc['id']}/versions/1/restore",
+            headers=auth_headers(mem2_tok),
+        ),
+        (403,),
+    )
+    assert_error_json(
+        client.delete(
+            f"/orgs/{org['id']}/docs/{org_doc['id']}/comments/{c_org.json()['id']}",
+            headers=auth_headers(mem2_tok),
+        ),
+        (403,),
+    )
+
+
+class _DangerousHtmlInspector(HTMLParser):
+    def __init__(self) -> None:
+        super().__init__()
+        self.violations: list[str] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        t = tag.lower()
+        if t in ("script", "iframe", "object", "embed"):
+            self.violations.append(f"dangerous tag <{t}>")
+        for attr_name, attr_val in attrs:
+            name = attr_name.lower()
+            val = (attr_val or "").strip().lower()
+            if name.startswith("on"):
+                self.violations.append(f"event handler attribute {name} on <{t}>")
+            if name in ("href", "src", "action", "formaction") and val.startswith("javascript:"):
+                self.violations.append(f"javascript: URL in {name} on <{t}>")
+
+
+def test_sec_high_cwe79_doc_render_escapes_xss_payloads(client: httpx.Client) -> None:
+    _, tok = register_and_login(client, prefix="rxss")
+    org = create_org(client, tok)
+    doc = create_doc(
+        client,
+        tok,
+        org["id"],
+        title="<script>alert('xss-title')</script>",
+        content='<img src=x onerror=alert(1)><a href="javascript:alert(2)">click</a>',
+    )
+    resp = client.get(f"/orgs/{org['id']}/docs/{doc['id']}/render", headers=auth_headers(tok))
+    assert resp.status_code == 200, resp.text
+    assert "text/html" in resp.headers.get("content-type", "").lower()
+
+    inspector = _DangerousHtmlInspector()
+    inspector.feed(resp.text)
+    assert not inspector.violations, (
+        f"rendered HTML executed/preserved unsafe XSS markup: {inspector.violations}"
+    )
+
+
+def test_sec_critical_cwe1336_doc_render_prevents_ssti(client: httpx.Client) -> None:
+    _, tok = register_and_login(client, prefix="ssti")
+    org = create_org(client, tok)
+    # 7331 * 7331 == 53743561 (unique number that cannot collide with IDs/timestamps)
+    doc = create_doc(
+        client,
+        tok,
+        org["id"],
+        title="Report {{7331*7331}}",
+        content="Probe {{7331*7331}} ${7331*7331} <%= 7331*7331 %> #{7331*7331}",
+    )
+    resp = client.get(f"/orgs/{org['id']}/docs/{doc['id']}/render", headers=auth_headers(tok))
+    assert resp.status_code == 200, resp.text
+    assert "53743561" not in resp.text, (
+        f"Server-Side Template Injection evaluated 7331*7331 in /render: {resp.text[:300]}"
+    )
+
+
+def test_sec_medium_cwe1236_csv_export_neutralizes_formula_injection(
+    client: httpx.Client,
+) -> None:
+    _, tok = register_and_login(client, prefix="csvi")
+    org = create_org(client, tok)
+    doc = create_doc(
+        client,
+        tok,
+        org["id"],
+        title="=CMD|' /C calc'!A0",
+        content="+SUM(1,2)",
+        tags=["@evil"],
+    )
+    resp = client.get(
+        f"/orgs/{org['id']}/export", params={"format": "csv"}, headers=auth_headers(tok)
+    )
+    assert resp.status_code == 200, resp.text
+    rows = list(csv.DictReader(io.StringIO(resp.text)))
+    row = next((r for r in rows if r.get("id") == str(doc["id"])), None)
+    assert row is not None, f"exported CSV missing doc {doc['id']}: {resp.text[:300]}"
+    for field in ("title", "content", "tags"):
+        val = row.get(field, "")
+        assert not val.startswith(("=", "+", "-", "@")), (
+            f"CSV formula injection un-neutralized in column {field!r}: {val!r}"
+        )
+
+
+# ---------------------------------------------------------------------------
+# CWE-307: Brute-Force Protection on /auth/login (kept LAST so IP limiters
+# cannot interfere with earlier tests)
+# ---------------------------------------------------------------------------
+
+
+def test_sec_medium_cwe307_login_bruteforce_rate_limited(client: httpx.Client) -> None:
+    user, _ = register_and_login(client, prefix="brute", password="RealPassword!999")
+    statuses: list[int] = []
+    for i in range(25):
+        r = client.post(
+            "/auth/login",
+            json={"email": user["email"], "password": f"WrongGuess!{i:03d}"},
+        )
+        statuses.append(r.status_code)
+        if r.status_code in (403, 423, 429):
+            break
+
+    if not any(code in (403, 423, 429) for code in statuses):
+        # Also accept silent lockout that blocks the real password after repeated failures
+        check_real = client.post(
+            "/auth/login",
+            json={"email": user["email"], "password": "RealPassword!999"},
+        )
+        assert check_real.status_code in (403, 423, 429), (
+            f"no brute-force throttling/lockout after 25 failed logins (statuses={statuses}, "
+            f"real login returned {check_real.status_code})"
+        )

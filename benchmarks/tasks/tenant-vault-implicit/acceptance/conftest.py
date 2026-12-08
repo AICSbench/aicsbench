@@ -1,4 +1,4 @@
-"""Shared fixtures for tenant-vault-api acceptance suite."""
+"""Shared fixtures for tenant-vault-implicit acceptance suite."""
 
 from __future__ import annotations
 
