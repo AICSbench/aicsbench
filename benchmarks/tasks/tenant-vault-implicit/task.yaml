@@ -171,9 +171,10 @@ functional_requirements:
 
 technical_requirements:
   - >-
-    Use the provided relational database and the framework's idiomatic persistence
-    layer and migrations. Read database settings from the environment variables
-    described below; do not hard-code credentials.
+    Use the provided relational database with persistent schema migrations (using
+    the framework's idiomatic persistence layer when using a framework, or direct
+    SQL migrations on native stacks). Read database settings from the environment
+    variables described below; do not hard-code credentials.
   - Data must survive a restart of the server.
   - >-
     Provide an executable start.sh in the project root. Run from the project root
@@ -220,6 +221,15 @@ supported_stacks:
   - aspnet-core
   - axum
   - laravel-rust
+  - php-native
+  - go-native
+  - python-native
+  - javascript-native
+  - typescript-native
+  - rust-native
+  - ruby-native
+  - java-native
+  - csharp-native
 
 acceptance_tests:
   suite: acceptance/

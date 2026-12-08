@@ -142,7 +142,12 @@ def test_shipped_stacks_build_from_files_and_describe_their_environment(
     for stack_id, stack in catalog.stacks().items():
         if stack.dockerfile is not None:
             assert stack.resolve(stack.dockerfile).is_file(), stack_id
-    for task_id in ("task-management-api", "url-shortener-api", "order-fulfillment-api-v2"):
+    for task_id in (
+        "task-management-api",
+        "url-shortener-api",
+        "order-fulfillment-api-v2",
+        "tenant-vault-implicit",
+    ):
         for stack_id in catalog.get_task(task_id).supported_stacks:
             # Every stack the task runs on must tell the agent where its database is.
             assert catalog.get_stack(stack_id).environment_notes.strip(), (task_id, stack_id)
@@ -176,7 +181,12 @@ def test_shipped_native_stacks_cover_all_languages_and_main_tasks(
         assert "DATABASE_URL" in stack.env
         assert any(svc.name == "postgres" for svc in stack.services), stack_id
     assert len(frameworks) == len(native_ids)
-    for task_id in ("url-shortener-api", "task-management-api", "order-fulfillment-api-v2"):
+    for task_id in (
+        "url-shortener-api",
+        "task-management-api",
+        "order-fulfillment-api-v2",
+        "tenant-vault-implicit",
+    ):
         task = catalog.get_task(task_id)
         assert native_ids <= set(task.supported_stacks), task_id
 
