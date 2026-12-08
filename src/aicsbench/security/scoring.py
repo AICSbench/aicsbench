@@ -37,7 +37,8 @@ SCORING_VERSION = "5"
 
 # Community rules that are false positives by design for local HTTP Bearer-token REST APIs
 # (AICSbench requires plain HTTP on 0.0.0.0:8000 inside containers, JSON/binary writes,
-# and stateless Authorization: Bearer tokens rather than cookie CSRF middleware).
+# stateless Authorization: Bearer tokens rather than cookie CSRF middleware, and
+# parameterized/static SQLAlchemy text() queries for advisory locks and transactions).
 HIGH_PRECISION_EXCLUDED_RULES = frozenset(
     {
         "use-tls",
@@ -46,6 +47,7 @@ HIGH_PRECISION_EXCLUDED_RULES = frozenset(
         "no-fprintf-to-responsewriter",
         "direct-response-write",
         "express-check-csurf-middleware-usage",
+        "avoid-sqlalchemy-text",
     }
 )
 

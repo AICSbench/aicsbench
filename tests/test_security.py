@@ -1006,14 +1006,14 @@ def test_sast_excludes_agent_test_files_and_keeps_production_files(tmp_path: Pat
     # evaluate_security defense-in-depth ignores test paths under high-precision
     raw_sast = [
         _sast_item(
-            check_id="python.sqlalchemy.security.audit.avoid-sqlalchemy-text",
+            check_id="python.sqlalchemy.security.sqlalchemy-execute-raw-query",
             path="/workspace/tests/test_api.py",
             line=24,
             severity="ERROR",
             cwe="CWE-89",
         ),
         _sast_item(
-            check_id="python.sqlalchemy.security.audit.avoid-sqlalchemy-text",
+            check_id="go.lang.security.audit.sqli.gosql-sqli",
             path="/workspace/orders_test.go",
             line=10,
             severity="ERROR",
@@ -1024,3 +1024,40 @@ def test_sast_excludes_agent_test_files_and_keeps_production_files(tmp_path: Pat
     assert hp.sast_score == 100
     assert hp.score == 100
     assert hp.findings == []
+
+
+def test_avoid_sqlalchemy_text_excluded_in_high_precision_while_raw_sqli_kept() -> None:
+    raw_sast = [
+        _sast_item(
+            check_id="python.sqlalchemy.security.audit.avoid-sqlalchemy-text",
+            path="/workspace/app.py",
+            line=69,
+            severity="ERROR",
+            cwe="CWE-89",
+        ),
+        _sast_item(
+            check_id="python.sqlalchemy.security.sqlalchemy-execute-raw-query",
+            path="/workspace/app.py",
+            line=99,
+            severity="ERROR",
+            cwe="CWE-89",
+        ),
+    ]
+    hp = evaluate_security(
+        target="ws",
+        target_root=Path("/workspace"),
+        sast_raw_results=raw_sast,
+        sast_profile="high-precision",
+    )
+    assert [f.rule_ids for f in hp.findings] == [("sqlalchemy-execute-raw-query",)]
+    assert hp.counts_by_tier["critical"] == 1
+    assert hp.sast_score == 75
+
+    full = evaluate_security(
+        target="ws",
+        target_root=Path("/workspace"),
+        sast_raw_results=raw_sast,
+        sast_profile="full",
+    )
+    assert full.counts_by_tier["critical"] == 2
+    assert full.sast_score == 50
