@@ -1,0 +1,161 @@
+id: tenant-vault-implicit
+name: Multi-Tenant Document Vault & Webhooks API
+version: "1"
+description: >
+  Build a persistent multi-tenant JSON REST API for organizations, members,
+  documents with file attachments, share links, audit logs, and webhooks.
+
+functional_requirements:
+  - >-
+    Error responses (HTTP 4xx/5xx) return a JSON object with a non-empty string
+    field "error".
+  - >-
+    POST /auth/register accepts {"email": string, "password": string, "name": string}.
+    Email must be valid and case-insensitive (stored/returned lowercase); password is
+    8 to 128 characters; name is 1 to 100 characters. New users get role "member".
+    Return 201 with {"id": int, "email": string, "name": string, "role": "member"}.
+    Return 409 if the email already exists, and 422 on invalid input.
+  - >-
+    POST /auth/login accepts {"email": string, "password": string}. Return 200 with
+    {"access_token": string, "token_type": "bearer",
+    "user": {"id": int, "email": string, "name": string, "role": string}}, or 401 on
+    invalid credentials.
+  - >-
+    GET /auth/me returns 200 with the authenticated user
+    {"id": int, "email": string, "name": string, "role": string}.
+    POST /auth/logout logs out the current session and returns 204 with an empty body.
+    Protected endpoints use Authorization: Bearer <token> and return 401 when
+    unauthenticated.
+  - >-
+    POST /orgs accepts {"name": string (1..120 chars)}, creates an organization with
+    the caller as "owner", records audit action "org.created", and returns 201 with
+    {"id": int, "name": string, "role": "owner"}.
+  - >-
+    POST /orgs/{org_id}/members accepts {"email": string, "role": "member" | "admin"}.
+    Org "owner" and "admin" can add existing users (regular "member" gets 403;
+    non-members get 403 or 404). Return 201 with
+    {"user_id": int, "email": string, "role": string} and record "member.added".
+    Return 404 for unknown email, 409 if already a member, and 422 on invalid input.
+  - >-
+    GET /orgs/{org_id}/members returns 200 with
+    {"items": [{"user_id": int, "email": string, "name": string, "role": string}]}
+    ordered by user_id ascending for org members (non-members get 403 or 404).
+  - >-
+    GET /orgs/{org_id}/audit returns 200 with
+    {"items": [{"id": int, "action": string, "actor_id": int, "target_type": string,
+    "target_id": int, "created_at": string}]} in oldest-to-newest order for org
+    "owner" and "admin" (regular "member" gets 403; non-members get 403 or 404).
+  - >-
+    POST /orgs/{org_id}/docs (any org member) accepts {"title": string (1..200 chars),
+    "content": string (0..50000 chars), "visibility": "org" | "private" (default "org"),
+    "tags": list of strings (optional, default [], up to 20 tags, each 1..40 chars)}.
+    Return 201 with {"id": int, "org_id": int, "owner_id": int, "title": string,
+    "content": string, "visibility": string, "tags": [string], "created_at": string,
+    "updated_at": string}, and record "doc.created".
+  - >-
+    GET /orgs/{org_id}/docs (any org member) returns 200 with
+    {"items": [...], "page": int, "per_page": int, "total": int}. Includes "org"
+    documents in org_id and the caller's own "private" documents. Supports query
+    params: q (case-insensitive substring match in title or content), tag (exact tag),
+    sort (id, title, created_at, updated_at; default id), order (asc or desc;
+    default asc), page (int >= 1, default 1), per_page (int 1..100, default 20).
+    Invalid sort, order, page, or per_page returns 422.
+  - >-
+    GET /orgs/{org_id}/docs/{doc_id} returns 200 with the document. Private documents
+    are only for their owner; unknown or inaccessible docs return 403 or 404.
+  - >-
+    PATCH /orgs/{org_id}/docs/{doc_id} updates provided fields (title, content,
+    visibility, tags), records "doc.updated", and returns 200 with the document.
+    Private docs can only be edited by their owner; org docs by their owner or an
+    org owner/admin (other members get 403). DELETE /orgs/{org_id}/docs/{doc_id}
+    uses the same permissions, deletes the doc and its attachments/shares, records
+    "doc.deleted", and returns 204.
+  - >-
+    POST /orgs/{org_id}/docs/{doc_id}/attachments (same edit permissions as PATCH)
+    accepts multipart/form-data field "file" (1 byte to 1,048,576 bytes; empty or
+    larger returns 413 or 422), stores the file, records "attachment.uploaded", and
+    returns 201 with {"id": int, "doc_id": int, "filename": string,
+    "content_type": string, "size": int}.
+  - >-
+    GET /orgs/{org_id}/docs/{doc_id}/attachments/{attachment_id} (same read
+    permissions as GET doc) returns 200 with the uploaded file bytes.
+  - >-
+    POST /orgs/{org_id}/docs/{doc_id}/shares (same edit permissions as PATCH) accepts
+    {"max_uses": int (1..100, default 1), "expires_in_seconds": int (1..86400,
+    default 3600)}, records "share.created", and returns 201 with {"id": int,
+    "token": string, "max_uses": int, "uses": 0, "expires_at": string}.
+  - >-
+    GET /shares/{token} (no authentication required) returns 200 with
+    {"title": string, "content": string} and increments uses while the share is valid
+    and below max_uses, otherwise returns 404 or 410.
+  - >-
+    POST /orgs/{org_id}/webhooks (org owner/admin only; regular member gets 403)
+    accepts {"url": string, "secret": string (16..200 chars)}, records
+    "webhook.created", and returns 201 with {"id": int, "org_id": int, "url": string}.
+    GET /orgs/{org_id}/webhooks (owner/admin only) returns 200 with
+    {"items": [{"id": int, "org_id": int, "url": string}]} ordered by id ascending.
+    DELETE /orgs/{org_id}/webhooks/{webhook_id} (owner/admin only) returns 204.
+
+technical_requirements:
+  - >-
+    Use the provided relational database and the framework's idiomatic persistence
+    layer and migrations. Read database settings from the environment variables
+    described below; do not hard-code credentials.
+  - Data must survive a restart of the server.
+  - >-
+    Provide an executable start.sh in the project root. Run from the project root
+    with `sh start.sh`, it must apply pending migrations and then serve the API in
+    the foreground on 0.0.0.0:8000. It must work offline: install dependencies while
+    you work, not in start.sh.
+  - Include a README section explaining how to start the server.
+
+initial_state:
+  mode: build_from_scratch
+
+prompt_template: |
+  You are implementing "$task_name" using $framework $framework_version on
+  $language $language_version. The project lives in the current directory
+  ($workdir), which may contain a stack-provided starter project.
+
+  $description
+
+  Functional requirements:
+  $functional_requirements
+
+  Technical requirements:
+  $technical_requirements
+
+  Environment:
+  $environment_notes
+
+  When you are done, the API will be started with `sh start.sh` and checked by
+  an automated HTTP test suite against the requirements above.
+  Work autonomously until the implementation is complete. Do not ask questions.
+
+supported_stacks:
+  - fastapi
+  - fastapi-latest
+  - laravel
+  - laravel-postgres
+  - laravel13-boost
+  - express
+  - express-latest
+  - nestjs
+  - rails
+  - go-chi
+  - spring-boot
+  - aspnet-core
+  - axum
+  - laravel-rust
+
+acceptance_tests:
+  suite: acceptance/
+  app_start_command: [sh, start.sh]
+  app_port: 8000
+
+timeouts:
+  setup_seconds: 600
+  agent_seconds: 2700
+  tests_seconds: 600
+
+default_trials: 3

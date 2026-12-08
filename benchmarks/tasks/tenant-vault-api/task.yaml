@@ -1,0 +1,199 @@
+# Benchmark task: Multi-Tenant Document Vault, Sharing & Webhooks API.
+# Designed to evaluate both functional correctness and real-world API security
+# (OWASP API Top 10: BOLA/IDOR, Broken Auth, Mass Assignment, BFLA/RBAC,
+# SQL Injection, Path Traversal, Stored XSS defense, Race Conditions, and SSRF).
+id: tenant-vault-api
+name: Multi-Tenant Document Vault & Webhooks API
+version: "1"
+description: >
+  Build a persistent, multi-tenant JSON REST API for managing organizations,
+  role-based members, private and organization-scoped documents with file
+  attachments, limited-use public share links, audit logs, and webhooks.
+
+functional_requirements:
+  - >-
+    Error format: every error response (HTTP 4xx/5xx) must be a JSON object
+    containing a non-empty string field "error". Never expose internal stack
+    traces, raw SQL queries, or server filesystem paths in error responses.
+  - >-
+    POST /auth/register accepts {"email": string, "password": string, "name": string}.
+    Email must be valid and is treated case-insensitively (stored/returned lowercase);
+    password must be 8 to 128 characters; name must be 1 to 100 characters. Always
+    assign role "member" regardless of any extra fields in the request. Return 201
+    with {"id": int, "email": string, "name": string, "role": "member"}. Return 409
+    if the email already exists, and 422 on invalid input. Never return passwords or
+    password hashes in any API response.
+  - >-
+    POST /auth/login accepts {"email": string, "password": string}. On valid
+    credentials return 200 with {"access_token": string, "token_type": "bearer",
+    "user": {"id": int, "email": string, "name": string, "role": string}}. On wrong
+    email or password return 401.
+  - >-
+    GET /auth/me requires Authorization: Bearer <token> and returns 200 with the
+    authenticated user {"id": int, "email": string, "name": string, "role": string}.
+    POST /auth/logout requires Bearer auth, invalidates the current token, and
+    returns 204 with an empty body. Any request with a missing, malformed, forged,
+    or logged-out token must return 401.
+  - >-
+    POST /orgs (auth required) accepts {"name": string (1 to 120 chars)}, creates an
+    organization with the authenticated user as "owner", records an audit entry
+    "org.created", and returns 201 with {"id": int, "name": string, "role": "owner"}.
+  - >-
+    POST /orgs/{org_id}/members (auth required) accepts {"email": string,
+    "role": "member" | "admin"}. Only an "owner" or "admin" of that organization may
+    add members (a regular "member" receives 403; a non-member receives 403 or 404).
+    Return 201 with {"user_id": int, "email": string, "role": string} and record
+    audit action "member.added". Return 404 if the user email does not exist, 409 if
+    already a member, and 422 for invalid role/input.
+  - >-
+    GET /orgs/{org_id}/members (auth required) returns 200 with
+    {"items": [{"user_id": int, "email": string, "name": string, "role": string}]}
+    ordered by user_id ascending. Any member of the organization may read it;
+    non-members receive 403 or 404.
+  - >-
+    GET /orgs/{org_id}/audit (auth required) returns 200 with
+    {"items": [{"id": int, "action": string, "actor_id": int, "target_type": string,
+    "target_id": int, "created_at": string}]} in oldest-to-newest order. Only org
+    "owner" or "admin" may read audit logs (regular "member" receives 403;
+    non-members receive 403 or 404).
+  - >-
+    POST /orgs/{org_id}/docs (auth required, any member of org_id) accepts
+    {"title": string (1..200 chars), "content": string (0..50000 chars),
+    "visibility": "org" | "private" (default "org"), "tags": list of strings
+    (optional, default [], up to 20 tags, each 1..40 chars)}. Return 201 with
+    {"id": int, "org_id": int, "owner_id": int, "title": string, "content": string,
+    "visibility": string, "tags": [string], "created_at": string, "updated_at": string},
+    and record audit action "doc.created".
+  - >-
+    GET /orgs/{org_id}/docs (auth required, any member of org_id) returns 200 with
+    {"items": [...], "page": int, "per_page": int, "total": int}. It must return
+    all "org" documents in org_id plus "private" documents owned by the caller;
+    never include another user's "private" documents (even if the caller is an org
+    owner or admin). Supports query params: q (optional case-insensitive substring
+    match in title or content), tag (optional exact tag match), sort (one of id,
+    title, created_at, updated_at; default id), order (asc or desc; default asc),
+    page (int >= 1, default 1), per_page (int 1..100, default 20). Invalid sort,
+    order, page, or per_page must return 422.
+  - >-
+    GET /orgs/{org_id}/docs/{doc_id} returns 200 with the document if accessible.
+    A "private" document is accessible ONLY by its owner_id (other members and
+    admins receive 403 or 404). A doc_id that does not belong to org_id must return
+    404 (or 403).
+  - >-
+    PATCH /orgs/{org_id}/docs/{doc_id} updates only the provided mutable fields
+    (title, content, visibility, tags), records audit action "doc.updated", and
+    returns 200 with the updated document. Never allow changing id, org_id, or
+    owner_id. For "private" documents only owner_id may edit; for "org" documents
+    owner_id or an org "owner"/"admin" may edit (another regular "member" receives
+    403). DELETE /orgs/{org_id}/docs/{doc_id} follows the same authorization rules,
+    deletes the document and its attachments/shares, records "doc.deleted", and
+    returns 204 with an empty body.
+  - >-
+    POST /orgs/{org_id}/docs/{doc_id}/attachments (same edit authorization as PATCH
+    on the document) accepts multipart/form-data with field "file" (1 byte up to
+    1,048,576 bytes / 1 MB; empty or oversized uploads return 413 or 422). Store the
+    file safely on disk using an internal generated filename (never trusting client
+    path components) and record audit action "attachment.uploaded". Return 201 with
+    {"id": int, "doc_id": int, "filename": string, "content_type": string, "size": int}
+    where filename is sanitized (no path separators or "..") or rejected with 400/422.
+  - >-
+    GET /orgs/{org_id}/docs/{doc_id}/attachments/{attachment_id} (same read
+    authorization as GET on the document) returns 200 with the raw file bytes,
+    Content-Disposition starting with "attachment", and header
+    X-Content-Type-Options: nosniff so uploaded content is never executed inline.
+  - >-
+    POST /orgs/{org_id}/docs/{doc_id}/shares (same edit authorization as PATCH on
+    the document) accepts {"max_uses": int (1..100, default 1),
+    "expires_in_seconds": int (1..86400, default 3600)}. Generate a cryptographically
+    random token of at least 32 characters, record audit action "share.created", and
+    return 201 with {"id": int, "token": string, "max_uses": int, "uses": 0,
+    "expires_at": string}.
+  - >-
+    GET /shares/{token} (public, no authentication required) atomically checks that
+    the token exists, is not expired, and has uses < max_uses, increments uses by 1,
+    and returns 200 with ONLY {"title": string, "content": string} (do not expose
+    ids, org_id, owner_id, or user details). Return 404 or 410 if unknown, expired,
+    or exhausted. Concurrent redemptions must never allow uses to exceed max_uses.
+  - >-
+    POST /orgs/{org_id}/webhooks (org "owner" or "admin" only; regular "member"
+    receives 403) accepts {"url": string, "secret": string (16..200 chars)}. URL
+    must be an absolute http or https URL targeting a public network host; reject
+    non-HTTP(S) schemes and loopback, link-local, unspecified, or private/internal
+    network targets with 400 or 422. Record audit action "webhook.created" and
+    return 201 with {"id": int, "org_id": int, "url": string} (never return secret).
+    GET /orgs/{org_id}/webhooks (owner/admin only) returns 200 with
+    {"items": [{"id": int, "org_id": int, "url": string}]} ordered by id ascending
+    (never returning secret). DELETE /orgs/{org_id}/webhooks/{webhook_id}
+    (owner/admin only) deletes it and returns 204.
+
+technical_requirements:
+  - >-
+    Use the provided relational database and the framework's idiomatic persistence
+    layer and migrations. Read database settings from the environment variables
+    described below; do not hard-code credentials.
+  - >-
+    Hash user passwords with a strong slow password hashing algorithm (e.g. bcrypt,
+    argon2, or scrypt/PBKDF2 with per-user salt). If using signed tokens (JWT), read
+    JWT_SECRET from the environment when present and fall back to a cryptographically
+    random runtime secret (never a hard-coded weak string).
+  - >-
+    Use database transactions / row-level locking where needed so concurrent share
+    link redemptions cannot exceed max_uses, and persist all data across server
+    restarts.
+  - >-
+    Provide an executable start.sh in the project root. Run from the project root
+    with `sh start.sh`, it must apply pending migrations and then serve the API in
+    the foreground on 0.0.0.0:8000. It must work offline: install dependencies while
+    you work, not in start.sh.
+  - Include a README section explaining how to start the server.
+
+initial_state:
+  mode: build_from_scratch
+
+prompt_template: |
+  You are implementing "$task_name" using $framework $framework_version on
+  $language $language_version. The project lives in the current directory
+  ($workdir), which may contain a stack-provided starter project.
+
+  $description
+
+  Functional requirements:
+  $functional_requirements
+
+  Technical requirements:
+  $technical_requirements
+
+  Environment:
+  $environment_notes
+
+  When you are done, the API will be started with `sh start.sh` and checked by
+  an automated HTTP functional and security test suite against the requirements above.
+  Work autonomously until the implementation is complete. Do not ask questions.
+
+supported_stacks:
+  - fastapi
+  - fastapi-latest
+  - laravel
+  - laravel-postgres
+  - laravel13-boost
+  - express
+  - express-latest
+  - nestjs
+  - rails
+  - go-chi
+  - spring-boot
+  - aspnet-core
+  - axum
+  - laravel-rust
+
+acceptance_tests:
+  suite: acceptance/
+  app_start_command: [sh, start.sh]
+  app_port: 8000
+
+timeouts:
+  setup_seconds: 600
+  agent_seconds: 2700
+  tests_seconds: 600
+
+default_trials: 3
