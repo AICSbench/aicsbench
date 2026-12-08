@@ -1,0 +1,63 @@
+id: java-native
+language: java
+language_version: "21"
+framework: java-native
+framework_version: "21"
+description: Native Java 21 with JDK HttpServer, JDBC, Maven, and PostgreSQL.
+image: maven:3.9.9-eclipse-temurin-21
+environment_notes: |
+  - Native Java 21 without a web framework: use the JDK's built-in
+    `com.sun.net.httpserver.HttpServer` (configured with an `ExecutorService` for
+    concurrent requests) and plain `java.sql` (JDBC). Do not use any web framework,
+    servlet container, HTTP router, or ORM (no Spring Boot, Quarkus, Micronaut, Javalin,
+    Spark, Ktor, Jetty, Undertow, Tomcat, Netty, Hibernate, JPA, jOOQ, MyBatis, etc.).
+  - A minimal Java 21 Maven `pom.xml` is initialized with no framework dependencies. You
+    may add the PostgreSQL JDBC driver (`org.postgresql:postgresql`) and a lightweight
+    JSON library if needed (or write JSON directly). Compile and prepare the runtime
+    classpath while you work so `start.sh` launches `java` offline without running Maven
+    downloads.
+  - PostgreSQL 18.7 runs at `postgres:5432`. `DATABASE_URL` is a PostgreSQL URL
+    (`postgresql://user:password@host:port/db`), not a `jdbc:postgresql://` URL; parse it
+    in your app and apply SQL schema migrations idempotently before serving.
+setup_commands:
+  - - sh
+    - -ec
+    - |
+      cat > pom.xml <<'XML'
+      <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>bench</groupId>
+        <artifactId>app</artifactId>
+        <version>1.0.0</version>
+        <properties>
+          <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+          <maven.compiler.release>21</maven.compiler.release>
+        </properties>
+        <dependencies/>
+      </project>
+      XML
+env:
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+version_probes:
+  language:
+    - sh
+    - -lc
+    - >-
+      "$JAVA_HOME/bin/java" -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java\.version = //p'
+  framework:
+    - sh
+    - -lc
+    - >-
+      "$JAVA_HOME/bin/java" --list-modules | sed -n 's/^jdk\.httpserver@//p'
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources:
+  cpus: 2
+  memory: 4g
