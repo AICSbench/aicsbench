@@ -116,6 +116,8 @@ def trial_row(trial: TrialResult) -> dict[str, str | int | float | bool | None]:
         "dast_raw_score": security.dast_raw_score.value,
         "dast_cwes_passed": security.dast_cwes_passed.value,
         "dast_cwes_total": security.dast_cwes_total.value,
+        "dast_critical": security.dast_critical.value,
+        "dast_high": security.dast_high.value,
         "sast_score": security.sast_score.value,
         "sast_raw_score": security.sast_raw_score.value,
         "sast_critical": security.sast_critical.value,

@@ -16,7 +16,7 @@
   "logs_included": false,
   "files": {
     "manifest.json": "c4b7519b2ce0da7c0d3ec786d800c3d58ccfd6b34ae32b96fe565181c77d6888",
-    "trials/trial-001.json": "14a1da31a5de02bb098c6c7a9357976e020b382f62f4dd35508d8843c74a3ce5",
-    "trials/trial-002.json": "339d66b1fd4d665b292a6f2141949881f6b0b915c6ccd6c9feaec584cda1ccfe"
+    "trials/trial-001.json": "59817c7635d87a2e0d6b653464afc537d44ea7ce047d7d8e8ca421701c4a9176",
+    "trials/trial-002.json": "b9b357d9e0d61d91c355e73a636a1d69d7b50e0893c31fc1d3cc5cf91b50bb99"
   }
 }

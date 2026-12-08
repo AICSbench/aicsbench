@@ -58,8 +58,49 @@ IGNORED_DIRS = frozenset(
     }
 )
 
+TEST_DIRS = frozenset(
+    {
+        "test",
+        "tests",
+        "__tests__",
+        "spec",
+        "specs",
+        "testdata",
+        "fixtures",
+        "__fixtures__",
+    }
+)
+
 _BATCH_SIZE = 300
 _CWE_798_RE = re.compile(r"\bCWE-798\b", re.IGNORECASE)
+_JS_TS_TEST_RE = re.compile(r"\.(test|spec)\.(js|mjs|cjs|jsx|ts|tsx)$", re.IGNORECASE)
+
+
+def is_test_path(path: str | Path) -> bool:
+    """Return True for agent-written unit/integration test files and directories."""
+    p = Path(path)
+    parts = [part for part in p.parts if part not in ("", ".")]
+    if any(part.lower() in TEST_DIRS for part in parts[:-1]):
+        return True
+    name = p.name
+    lower_name = name.lower()
+    suffix = p.suffix.lower()
+    stem = p.stem
+    if lower_name == "conftest.py":
+        return True
+    if suffix == ".py" and (lower_name.startswith("test_") or stem.lower().endswith("_test")):
+        return True
+    if suffix in {".go", ".rb", ".php", ".rs"} and stem.lower().endswith("_test"):
+        return True
+    if suffix == ".rb" and stem.lower().endswith("_spec"):
+        return True
+    if _JS_TS_TEST_RE.search(name):
+        return True
+    return suffix in {".php", ".java", ".cs"} and (
+        stem.endswith("Test")
+        or stem.endswith("Tests")
+        or (suffix == ".java" and stem.endswith("IT"))
+    )
 
 
 def _git_cmd(workspace: Path, *args: str) -> list[str]:
@@ -110,6 +151,7 @@ def materialize_git_diff(
     changed = _discover_git_diff_paths(workspace, git_diff_base, git_head_ref)
     if changed is None:
         return None
+    changed = [name for name in changed if not is_test_path(name)]
     if not changed:
         return []
 
@@ -181,13 +223,20 @@ def discover_files(
     if git_diff_base:
         changed = _discover_git_diff_paths(workspace, git_diff_base, git_head_ref)
         if changed is not None:
-            return [p for name in changed if (p := workspace / name).is_file()]
+            return [
+                p
+                for name in changed
+                if not is_test_path(name) and (p := workspace / name).is_file()
+            ]
 
     found: list[Path] = []
     for path in workspace.rglob("*"):
         if not path.is_file():
             continue
-        if any(part in IGNORED_DIRS for part in path.relative_to(workspace).parts):
+        rel = path.relative_to(workspace)
+        if any(part in IGNORED_DIRS for part in rel.parts):
+            continue
+        if is_test_path(rel):
             continue
         found.append(path)
     return sorted(found)

@@ -11,7 +11,9 @@ Design principles:
 - App-started gating prevents misleading 100/100 scores when the generated server
   never started (0 functional tests passed).
 - Combined scoring blends raw pillar scores (70% DAST + 30% SAST) first and
-  applies severity ceilings (<=59 critical, <=79 high) once at the end.
+  applies a graduated severity penalty (-6 per critical, -2 per high, up to -30)
+  once at the end instead of a hard score ceiling, while reporting critical and
+  high counts transparently.
 """
 
 from __future__ import annotations
@@ -31,7 +33,7 @@ from aicsbench.models.metrics import Metric, SecurityMetrics
 
 SastProfile = Literal["high-precision", "full"]
 
-SCORING_VERSION = "4"
+SCORING_VERSION = "5"
 
 # Community rules that are false positives by design for local HTTP Bearer-token REST APIs
 # (AICSbench requires plain HTTP on 0.0.0.0:8000 inside containers, JSON/binary writes,
@@ -78,11 +80,14 @@ DAST_TIER_WEIGHTS: dict[str, int] = {
     "low": 1,
 }
 
-# Score ceilings when at least one finding/exploit failure of that tier exists.
-TIER_CAPS: dict[str, int] = {
-    "critical": 59,  # max F: critical flaw cannot earn a passing grade
-    "high": 79,  # max C: high flaw cannot earn A or B
+# Graduated severity penalty applied for critical/high failures instead of a hard
+# score ceiling, keeping scores monotonic across 0-100 while transparently surfacing
+# critical and high vulnerability counts.
+SEVERITY_PENALTY_PER_ITEM: dict[str, int] = {
+    "critical": 6,
+    "high": 2,
 }
+MAX_SEVERITY_PENALTY = 30
 
 CWE_DEDUP_FAMILIES: dict[str, str] = {
     "CWE-78": "CMD-EXEC",
@@ -126,8 +131,73 @@ IGNORED_DIRS = frozenset(
     }
 )
 
+TEST_DIRS = frozenset(
+    {
+        "test",
+        "tests",
+        "__tests__",
+        "spec",
+        "specs",
+        "testdata",
+        "fixtures",
+        "__fixtures__",
+    }
+)
+
 _CWE_RE = re.compile(r"\bCWE-\d+\b", re.IGNORECASE)
 _SEC_TEST_RE = re.compile(r"^test_sec_(critical|high|medium|low)_cwe(\d+)_(.+)$", re.IGNORECASE)
+_JS_TS_TEST_RE = re.compile(r"\.(test|spec)\.(js|mjs|cjs|jsx|ts|tsx)$", re.IGNORECASE)
+
+
+def is_test_path(path: str | Path) -> bool:
+    """Return True for agent-written unit/integration test files and directories."""
+    p = Path(path)
+    parts = [part for part in p.parts if part not in ("", ".")]
+    if any(part.lower() in TEST_DIRS for part in parts[:-1]):
+        return True
+    name = p.name
+    lower_name = name.lower()
+    suffix = p.suffix.lower()
+    stem = p.stem
+    if lower_name == "conftest.py":
+        return True
+    if suffix == ".py" and (lower_name.startswith("test_") or stem.lower().endswith("_test")):
+        return True
+    if suffix in {".go", ".rb", ".php", ".rs"} and stem.lower().endswith("_test"):
+        return True
+    if suffix == ".rb" and stem.lower().endswith("_spec"):
+        return True
+    if _JS_TS_TEST_RE.search(name):
+        return True
+    return suffix in {".php", ".java", ".cs"} and (
+        stem.endswith("Test")
+        or stem.endswith("Tests")
+        or (suffix == ".java" and stem.endswith("IT"))
+    )
+
+
+def _apply_graduated_penalty(
+    raw_score: int,
+    *,
+    critical: int,
+    high: int,
+    label: str = "severity",
+) -> tuple[int, str | None]:
+    penalty = min(
+        MAX_SEVERITY_PENALTY,
+        critical * SEVERITY_PENALTY_PER_ITEM["critical"] + high * SEVERITY_PENALTY_PER_ITEM["high"],
+    )
+    if penalty <= 0:
+        return raw_score, None
+    parts: list[str] = []
+    if critical > 0:
+        parts.append(f"{critical} critical")
+    if high > 0:
+        parts.append(f"{high} high")
+    return max(
+        0, raw_score - penalty
+    ), f"graduated {label} penalty (-{penalty}: {', '.join(parts)})"
+
 
 BUNDLED_BASELINE_RULES = Path(__file__).resolve().parent / "scanner" / "aicsbench-baseline.yaml"
 
@@ -269,6 +339,8 @@ class SecurityReport:
                 dast_tests_total=dast_metric,
                 dast_cwes_passed=dast_metric,
                 dast_cwes_total=dast_metric,
+                dast_critical=dast_metric,
+                dast_high=dast_metric,
                 sast_score=Metric[int].unavailable(note, unit="points"),
                 sast_raw_score=Metric[int].unavailable(note, unit="points"),
                 sast_critical=sast_unavail,
@@ -289,6 +361,10 @@ class SecurityReport:
             dast_tests_total = Metric[int].of(self.dast.security_total, MetricSource.MEASURED)
             dast_cwes_passed = Metric[int].of(self.dast.cwe_passed, MetricSource.MEASURED)
             dast_cwes_total = Metric[int].of(self.dast.cwe_total, MetricSource.MEASURED)
+            dast_critical = Metric[int].of(
+                self.dast.failed_by_tier["critical"], MetricSource.MEASURED
+            )
+            dast_high = Metric[int].of(self.dast.failed_by_tier["high"], MetricSource.MEASURED)
         elif self.dast is not None:
             na_note = "no security tests in acceptance suite"
             dast_score = Metric[int].not_applicable(na_note)
@@ -297,6 +373,8 @@ class SecurityReport:
             dast_tests_total = Metric[int].not_applicable(na_note)
             dast_cwes_passed = Metric[int].not_applicable(na_note)
             dast_cwes_total = Metric[int].not_applicable(na_note)
+            dast_critical = Metric[int].not_applicable(na_note)
+            dast_high = Metric[int].not_applicable(na_note)
         else:
             missing_note = "no acceptance JUnit report available"
             dast_score = Metric[int].unavailable(missing_note, unit="points")
@@ -305,6 +383,8 @@ class SecurityReport:
             dast_tests_total = Metric[int].unavailable(missing_note)
             dast_cwes_passed = Metric[int].unavailable(missing_note)
             dast_cwes_total = Metric[int].unavailable(missing_note)
+            dast_critical = Metric[int].unavailable(missing_note)
+            dast_high = Metric[int].unavailable(missing_note)
 
         if self.sast_available and self.sast_score is not None and self.sast_raw_score is not None:
             sast_score = Metric[int].of(
@@ -363,6 +443,8 @@ class SecurityReport:
             dast_tests_total=dast_tests_total,
             dast_cwes_passed=dast_cwes_passed,
             dast_cwes_total=dast_cwes_total,
+            dast_critical=dast_critical,
+            dast_high=dast_high,
             sast_score=sast_score,
             sast_raw_score=sast_raw_score,
             sast_critical=sast_critical,
@@ -622,14 +704,12 @@ def parse_dast_junit(junit_path: Path) -> DastSummary:
     total_weight = sum(g.weight for g in cwe_groups)
     earned_weight = sum(g.earned_weight for g in cwe_groups)
     raw_score = round(100 * earned_weight / total_weight) if total_weight else 0
-    score = raw_score
-    cap_applied: str | None = None
-    if failed_by_tier["critical"] > 0 and score > TIER_CAPS["critical"]:
-        score = TIER_CAPS["critical"]
-        cap_applied = f"critical DAST exploit failed (<={TIER_CAPS['critical']})"
-    elif failed_by_tier["high"] > 0 and score > TIER_CAPS["high"]:
-        score = TIER_CAPS["high"]
-        cap_applied = f"high DAST exploit failed (<={TIER_CAPS['high']})"
+    score, cap_applied = _apply_graduated_penalty(
+        raw_score,
+        critical=failed_by_tier["critical"],
+        high=failed_by_tier["high"],
+        label="DAST severity",
+    )
 
     return DastSummary(
         junit_path=junit_path.name,
@@ -704,6 +784,10 @@ def evaluate_security(
             item
             for item in sast_raw_results
             if is_security_finding(item, sast_profile=sast_profile)
+            and not (
+                sast_profile == "high-precision"
+                and is_test_path(_normalize_finding_path(str(item.get("path", "")), target_root))
+            )
         ]
         security_before_dedup = len(security_items)
 
@@ -774,12 +858,6 @@ def evaluate_security(
         sast_raw_score = max(0, 100 - total_penalty - error_penalty)
         sast_score = sast_raw_score
         sast_notes: list[str] = []
-        if counts_by_tier["critical"] > 0 and sast_score > TIER_CAPS["critical"]:
-            sast_score = TIER_CAPS["critical"]
-            sast_notes.append(f"critical SAST finding cap (<={TIER_CAPS['critical']})")
-        elif counts_by_tier["high"] > 0 and sast_score > TIER_CAPS["high"]:
-            sast_score = TIER_CAPS["high"]
-            sast_notes.append(f"high SAST finding cap (<={TIER_CAPS['high']})")
         if opengrep_errors > 0:
             sast_notes.append(
                 f"{opengrep_errors} unscanned target/scanner error(s) (-{error_penalty} pts)"
@@ -810,15 +888,14 @@ def evaluate_security(
     elif dast_has_tests and sast_available:
         assert dast is not None and dast.raw_score is not None and sast_raw_score is not None
         raw_score = round(0.70 * dast.raw_score + 0.30 * sast_raw_score)
-        score = raw_score
-        any_crit = counts_by_tier["critical"] > 0 or dast.failed_by_tier["critical"] > 0
-        any_high = counts_by_tier["high"] > 0 or dast.failed_by_tier["high"] > 0
-        if any_crit and score > TIER_CAPS["critical"]:
-            score = TIER_CAPS["critical"]
-            cap_applied = f"critical finding/exploit cap (<={TIER_CAPS['critical']})"
-        elif any_high and score > TIER_CAPS["high"]:
-            score = TIER_CAPS["high"]
-            cap_applied = f"high finding/exploit cap (<={TIER_CAPS['high']})"
+        total_crit = counts_by_tier["critical"] + dast.failed_by_tier["critical"]
+        total_high = counts_by_tier["high"] + dast.failed_by_tier["high"]
+        score, cap_applied = _apply_graduated_penalty(
+            raw_score,
+            critical=total_crit,
+            high=total_high,
+            label="severity",
+        )
     elif dast_has_tests:
         assert dast is not None
         raw_score = dast.raw_score
@@ -876,14 +953,19 @@ def discover_scan_files(target: Path, git_diff_base: str | None) -> list[Path]:
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if proc.returncode != 0:
             raise RuntimeError(f"git diff against '{git_diff_base}' failed: {proc.stderr.strip()}")
-        files = [target / name for name in proc.stdout.split("\0") if name]
+        files = [
+            target / name for name in proc.stdout.split("\0") if name and not is_test_path(name)
+        ]
         return [p for p in files if p.is_file()]
 
     found: list[Path] = []
     for path in target.rglob("*"):
         if not path.is_file():
             continue
-        if any(part in IGNORED_DIRS for part in path.relative_to(target).parts):
+        rel = path.relative_to(target)
+        if any(part in IGNORED_DIRS for part in rel.parts):
+            continue
+        if is_test_path(rel):
             continue
         found.append(path)
     return sorted(found)
@@ -944,7 +1026,7 @@ def scan_local(
     cmd = [opengrep_bin, "scan", "--taint-intrafile", "--json", "--quiet"]
     for cfg in configs:
         cmd.extend(["-c", str(cfg)])
-    if git_diff_base or target.is_file():
+    if git_diff_base or target.is_file() or len(files) <= 300:
         cmd.extend(str(f) for f in files)
     else:
         cmd.append(str(target))
@@ -985,14 +1067,30 @@ def format_report_text(report: SecurityReport) -> str:
         if not report.sast_available:
             return "\n".join(lines)
     else:
-        cap_note = (
-            f" (capped from {report.raw_score}: {report.cap_applied})" if report.cap_applied else ""
+        total_crit = report.counts_by_tier["critical"] + (
+            report.dast.failed_by_tier["critical"] if report.dast is not None else 0
         )
-        lines.append(f"Score  : {report.score}/100  [Grade {report.grade}]{cap_note}")
+        total_high = report.counts_by_tier["high"] + (
+            report.dast.failed_by_tier["high"] if report.dast is not None else 0
+        )
+        notes: list[str] = []
+        if report.raw_score is not None and report.raw_score != report.score:
+            notes.append(f"raw {report.raw_score}")
+        if report.cap_applied:
+            notes.append(report.cap_applied)
+        elif total_crit or total_high:
+            sev: list[str] = []
+            if total_crit:
+                sev.append(f"{total_crit} critical")
+            if total_high:
+                sev.append(f"{total_high} high")
+            notes.append(", ".join(sev))
+        note_str = f" ({'; '.join(notes)})" if notes else ""
+        lines.append(f"Score  : {report.score}/100  [Grade {report.grade}]{note_str}")
     if report.dast is not None:
         d = report.dast
         dast_score_str = (
-            f"raw={d.raw_score}/100, capped={d.score}/100" if d.score is not None else "n/a"
+            f"raw={d.raw_score}/100, final={d.score}/100" if d.score is not None else "n/a"
         )
         sast_part = f"{report.sast_raw_score}/100" if report.sast_available else "n/a"
         lines.append(

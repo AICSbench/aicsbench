@@ -93,6 +93,8 @@ class TrialRow(_Strict):
     dast_raw_score: int | None = None
     dast_cwes_passed: int | None = None
     dast_cwes_total: int | None = None
+    dast_critical: int | None = None
+    dast_high: int | None = None
     sast_score: int | None = None
     sast_raw_score: int | None = None
     sast_critical: int | None = None

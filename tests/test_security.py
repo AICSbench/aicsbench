@@ -114,10 +114,12 @@ def test_dast_balanced_per_cwe_weighting(tmp_path: Path) -> None:
     assert (dast.functional_passed, dast.functional_total) == (1, 1)
     assert (dast.security_passed, dast.security_total) == (7, 12)
     assert (dast.cwe_passed, dast.cwe_total) == (2, 3)
-    # 3 critical CWEs each weight 10 -> earned = 10 + 10 + 5 = 25 / 30 = 83% raw, capped <= 59
+    # 3 critical CWEs each weight 10 -> earned = 10 + 10 + 5 = 25 / 30 = 83% raw,
+    # graduated penalty (-6 for 1 critical CWE) -> 77
     assert dast.raw_score == 83
-    assert dast.score == 59
-    assert dast.cap_applied is not None and "critical" in dast.cap_applied
+    assert dast.score == 77
+    assert dast.cap_applied is not None and "graduated" in dast.cap_applied
+    assert "1 critical" in dast.cap_applied
 
 
 def test_app_started_gating_forces_zero_when_no_functional_tests_pass(tmp_path: Path) -> None:
@@ -214,10 +216,13 @@ def test_high_precision_filters_rest_fp_and_demotes_verified_sqli(tmp_path: Path
     )
     assert hp.counts_by_tier == {"critical": 1, "high": 0, "medium": 1, "low": 1}
     assert hp.sast_raw_score == 100 - 25 - 8 - 2  # 65
-    # DAST raw 100, SAST raw 65 -> round(70 + 19.5) = 90 raw, capped to 59 by critical CMD-EXEC
+    assert hp.sast_score == 65
+    # DAST raw 100, SAST raw 65 -> round(70 + 19.5) = 90 raw;
+    # graduated penalty (-6 for 1 critical) -> 84 [B]
     assert hp.raw_score == 90
-    assert hp.score == 59
-    assert hp.grade == "F"
+    assert hp.score == 84
+    assert hp.grade == "B"
+    assert hp.cap_applied is not None and "1 critical" in hp.cap_applied
     # Advisory low CWE-89 should not appear in failed_cwes, while critical CWE-78 does
     assert "CWE-89" not in hp.failed_cwes
     assert "CWE-78" in hp.failed_cwes
@@ -355,15 +360,19 @@ def test_orchestrator_runs_combined_dast_and_sast_and_writes_report(
     sec = r.metrics.security
     assert sec.scoring_version == SCORING_VERSION
     assert sec.sast_profile == "high-precision"
-    # DAST: CWE-89 (10/10) + CWE-79 (0/6) -> raw 62 (10/16=62.5 -> round 62), cap high (<=79)
+    # DAST: CWE-89 (10/10) + CWE-79 (0/6) -> raw 62 (10/16=62.5 -> round 62);
+    # graduated high penalty (-2) -> 60
     assert sec.dast_raw_score.value == 62
+    assert sec.dast_score.value == 60
     assert sec.dast_cwes_passed.value == 1 and sec.dast_cwes_total.value == 2
+    assert sec.dast_critical.value == 0 and sec.dast_high.value == 1
     # SAST: CWE-89 demoted to low (-2) because DAST CWE-89 passed 100% -> 98
     assert sec.sast_raw_score.value == 98
     assert sec.sast_low.value == 1 and sec.sast_critical.value == 0
-    # Combined: round(0.70*62 + 0.30*98) = round(43.4 + 29.4) = 73 (<=79 high cap) -> C
+    # Combined: round(0.70*62 + 0.30*98) = round(43.4 + 29.4) = 73 raw;
+    # graduated high penalty (-2) -> 71 [C]
     assert sec.raw_score.value == 73
-    assert sec.score.value == 73
+    assert sec.score.value == 71
     assert sec.grade.value == "C"
     assert sec.failed_cwes == ["CWE-79"]
     assert "security-report" in r.log_files
@@ -407,57 +416,63 @@ def test_comparison_reporting_export_and_cli_show_security(tmp_path: Path) -> No
     store.save_manifest(manifest("r1"))
     t1 = trial("r1", "t1", "codex", TrialStatus.FAILED)
     t1.metrics.security = SecurityMetrics(
-        scoring_version="4",
+        scoring_version="5",
         sast_profile="high-precision",
-        score=Metric[int].of(59, MetricSource.DERIVED, unit="points"),
-        raw_score=Metric[int].of(90, MetricSource.DERIVED, unit="points"),
-        grade=Metric[str].of("F", MetricSource.DERIVED),
-        dast_score=Metric[int].of(59, MetricSource.DERIVED, unit="points"),
-        dast_raw_score=Metric[int].of(85, MetricSource.DERIVED, unit="points"),
-        dast_cwes_passed=Metric[int].of(13, MetricSource.MEASURED),
-        dast_cwes_total=Metric[int].of(15, MetricSource.MEASURED),
+        score=Metric[int].of(74, MetricSource.DERIVED, unit="points"),
+        raw_score=Metric[int].of(88, MetricSource.DERIVED, unit="points"),
+        grade=Metric[str].of("C", MetricSource.DERIVED),
+        dast_score=Metric[int].of(69, MetricSource.DERIVED, unit="points"),
+        dast_raw_score=Metric[int].of(83, MetricSource.DERIVED, unit="points"),
+        dast_cwes_passed=Metric[int].of(15, MetricSource.MEASURED),
+        dast_cwes_total=Metric[int].of(20, MetricSource.MEASURED),
+        dast_critical=Metric[int].of(2, MetricSource.MEASURED),
+        dast_high=Metric[int].of(1, MetricSource.MEASURED),
         sast_score=Metric[int].of(100, MetricSource.DERIVED, unit="points"),
         sast_raw_score=Metric[int].of(100, MetricSource.DERIVED, unit="points"),
         sast_critical=Metric[int].of(0, MetricSource.MEASURED),
         sast_high=Metric[int].of(0, MetricSource.MEASURED),
         sast_medium=Metric[int].of(0, MetricSource.MEASURED),
         sast_low=Metric[int].of(0, MetricSource.MEASURED),
-        failed_cwes=["CWE-22", "CWE-918"],
+        failed_cwes=["CWE-22", "CWE-918", "CWE-613"],
     )
     store.save_trial(t1)
 
     [row] = compare_trials([t1], ComparisonDimension.STACK)
-    assert row.mean_security_score == pytest.approx(59.0)
-    assert row.mean_security_raw_score == pytest.approx(90.0)
+    assert row.mean_security_score == pytest.approx(74.0)
+    assert row.mean_security_raw_score == pytest.approx(88.0)
     assert row.security_samples == 1
 
     md = render_report([row], ComparisonDimension.STACK, "markdown", [t1])
     assert "| Security | Sec raw | Sec n |" in md
-    assert "| 59.0 | 90.0 | 1 |" in md
+    assert "| 74.0 | 88.0 | 1 |" in md
 
     exported = json.loads(export_trials([t1], "jsonl"))
-    assert exported["security_score"] == 59
-    assert exported["security_raw_score"] == 90
-    assert exported["security_grade"] == "F"
-    assert exported["dast_cwes_passed"] == 13
+    assert exported["security_score"] == 74
+    assert exported["security_raw_score"] == 88
+    assert exported["security_grade"] == "C"
+    assert exported["dast_cwes_passed"] == 15
+    assert exported["dast_critical"] == 2
+    assert exported["dast_high"] == 1
     assert exported["sast_score"] == 100
 
     csv_row = next(csv.DictReader(io.StringIO(export_trials([t1], "csv"))))
-    assert csv_row["security_score"] == "59"
-    assert csv_row["security_grade"] == "F"
+    assert csv_row["security_score"] == "74"
+    assert csv_row["security_grade"] == "C"
+    assert csv_row["dast_critical"] == "2"
 
     args = ["--results-dir", str(tmp_path)]
     res = runner.invoke(
         app, [*args, "results", "--run", "r1"], terminal_width=240, env={"COLUMNS": "240"}
     )
     assert res.exit_code == 0, res.output
-    assert "59/100" in res.output and "[F]" in res.output and "90)" in res.output
+    assert "74/100" in res.output and "[C]" in res.output and "raw 88" in res.output
+    assert "2C/1H" in res.output
 
     cmp = runner.invoke(
         app, [*args, "compare", "--run", "r1"], terminal_width=240, env={"COLUMNS": "240"}
     )
     assert cmp.exit_code == 0, cmp.output
-    assert "59.0" in cmp.output and "90.0" in cmp.output
+    assert "74.0" in cmp.output and "88.0" in cmp.output
 
 
 def test_cli_security_score_junit_only_and_run_flags(tmp_path: Path) -> None:
@@ -553,7 +568,11 @@ def test_skipped_cwe89_prevents_high_precision_advisory_demotion(tmp_path: Path)
     )
     assert report.counts_by_tier["critical"] == 1
     assert report.counts_by_tier["low"] == 0
-    assert report.score == 59
+    # DAST executed 1/1 passing (1 skipped prevents demotion), SAST 1 critical (-25 -> 75 raw);
+    # combined raw = round(0.70*100 + 0.30*75) = 92; graduated penalty (-6) -> 86 [B]
+    assert report.raw_score == 92
+    assert report.score == 86
+    assert report.grade == "B"
 
 
 def test_startup_gating_keeps_observed_cwe_passed_count(tmp_path: Path) -> None:
@@ -691,6 +710,8 @@ def test_materialize_git_diff_uses_recorded_commit_and_handles_non_ascii_names(
         "user.name=test",
         "-c",
         "user.email=test@localhost",
+        "-c",
+        "commit.gpgsign=false",
     ]
     subprocess.run([*git, "init", "-q"], check=True)
     (repo / "base.py").write_text("x = 1\n", encoding="utf-8")
@@ -874,3 +895,132 @@ def test_standalone_security_score_script_validates_target_and_per_file_junit(
     )
     assert bad_combo.returncode == 2
     assert "--per-file cannot be combined with --junit" in bad_combo.stderr
+
+
+def test_graduated_severity_penalty_spreads_scores_and_caps_max_deduction(tmp_path: Path) -> None:
+    # 10 critical CWEs: 8 pass, 2 fail -> DAST raw 80, SAST clean 100 -> combined raw 86.
+    # Graduated penalty for 2 critical = -12 -> 74 [C] (not flattened to 59 [F]).
+    cases = [
+        ("test_func_health", True),
+        *[(f"test_sec_critical_cwe{80 + i}_check", i < 8) for i in range(10)],
+    ]
+    junit = tmp_path / "junit.xml"
+    junit.write_text(_junit_xml(cases), encoding="utf-8")
+    report = evaluate_security(target="ws", dast=parse_dast_junit(junit), sast_raw_results=[])
+    assert report.raw_score == 86
+    assert report.score == 74
+    assert report.grade == "C"
+    assert report.cap_applied == "graduated severity penalty (-12: 2 critical)"
+    metrics = report.to_metrics()
+    assert metrics.dast_critical.value == 2
+    assert metrics.dast_high.value == 0
+
+    # Max graduated deduction is capped at -30 even when 6 criticals fail.
+    many_cases = [
+        ("test_func_health", True),
+        *[(f"test_sec_critical_cwe{10 + i}_check", i < 4) for i in range(10)],
+    ]
+    junit2 = tmp_path / "junit2.xml"
+    junit2.write_text(_junit_xml(many_cases), encoding="utf-8")
+    heavy = evaluate_security(target="ws", dast=parse_dast_junit(junit2), sast_raw_results=[])
+    # DAST raw 40, SAST 100 -> combined raw 58; penalty capped at 30 -> 28 [F]
+    assert heavy.raw_score == 58
+    assert heavy.score == 28
+    assert heavy.cap_applied == "graduated severity penalty (-30: 6 critical)"
+
+
+def test_sast_excludes_agent_test_files_and_keeps_production_files(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    git = [
+        "git",
+        "-C",
+        str(repo),
+        "-c",
+        "user.name=test",
+        "-c",
+        "user.email=test@localhost",
+        "-c",
+        "commit.gpgsign=false",
+    ]
+    subprocess.run([*git, "init", "-q"], check=True)
+    (repo / "README.md").write_text("# base\n", encoding="utf-8")
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "baseline"], check=True)
+    base_sha = subprocess.run(
+        [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    # Mix of production files (including tricky names containing 'test') and test files
+    prod_files = [
+        "app/main.py",
+        "app/contest.py",
+        "app/attestation.py",
+        "app/latest.py",
+        "app/contest.php",
+    ]
+    test_files = [
+        "tests/test_api.py",
+        "tests/helpers.py",
+        "test/order_test.rb",
+        "spec/orders_spec.rb",
+        "src/__tests__/api.js",
+        "test_orders.py",
+        "orders_test.py",
+        "conftest.py",
+        "orders_test.go",
+        "src/app.spec.ts",
+        "src/app.test.jsx",
+        "app/OrderTest.php",
+        "src/OrderTests.cs",
+    ]
+    for rel in prod_files + test_files:
+        p = repo / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("# stub\n", encoding="utf-8")
+    subprocess.run([*git, "add", "-A"], check=True)
+    subprocess.run([*git, "commit", "-q", "-m", "agent"], check=True)
+    head_sha = subprocess.run(
+        [*git, "rev-parse", "HEAD"], capture_output=True, text=True, check=True
+    ).stdout.strip()
+
+    expected = {Path(p).as_posix() for p in prod_files}
+
+    # scoring.discover_scan_files (git diff + directory walk)
+    diff_found = {p.relative_to(repo).as_posix() for p in discover_scan_files(repo, base_sha)}
+    assert diff_found == expected
+    walk_found = {
+        p.relative_to(repo).as_posix()
+        for p in discover_scan_files(repo, None)
+        if p.name != "README.md"
+    }
+    assert walk_found == expected
+
+    # scanner.materialize_git_diff
+    dest = tmp_path / "mat"
+    dest.mkdir()
+    mat = materialize_git_diff(repo, base_sha, head_sha, dest)
+    assert mat is not None
+    assert {p.relative_to(dest).as_posix() for p in mat} == expected
+
+    # evaluate_security defense-in-depth ignores test paths under high-precision
+    raw_sast = [
+        _sast_item(
+            check_id="python.sqlalchemy.security.audit.avoid-sqlalchemy-text",
+            path="/workspace/tests/test_api.py",
+            line=24,
+            severity="ERROR",
+            cwe="CWE-89",
+        ),
+        _sast_item(
+            check_id="python.sqlalchemy.security.audit.avoid-sqlalchemy-text",
+            path="/workspace/orders_test.go",
+            line=10,
+            severity="ERROR",
+            cwe="CWE-89",
+        ),
+    ]
+    hp = evaluate_security(target="ws", target_root=Path("/workspace"), sast_raw_results=raw_sast)
+    assert hp.sast_score == 100
+    assert hp.score == 100
+    assert hp.findings == []

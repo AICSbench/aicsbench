@@ -659,12 +659,24 @@ def _format_security_cell(result: TrialResult) -> str:
         return "n/a"
     grade = sec.grade.value or "?"
     text = f"{sec.score.value}/100 [{grade}]"
+    details: list[str] = []
     if (
         sec.raw_score.is_available
         and sec.raw_score.value is not None
         and sec.raw_score.value != sec.score.value
     ):
-        text += f" (raw {sec.raw_score.value})"
+        details.append(f"raw {sec.raw_score.value}")
+    crit = (sec.dast_critical.value or 0) + (sec.sast_critical.value or 0)
+    high = (sec.dast_high.value or 0) + (sec.sast_high.value or 0)
+    sev_parts: list[str] = []
+    if crit > 0:
+        sev_parts.append(f"{crit}C")
+    if high > 0:
+        sev_parts.append(f"{high}H")
+    if sev_parts:
+        details.append("/".join(sev_parts))
+    if details:
+        text += f" ({', '.join(details)})"
     return text
 
 

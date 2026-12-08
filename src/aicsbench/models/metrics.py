@@ -159,6 +159,8 @@ class SecurityMetrics(BaseModel):
     dast_tests_total: Metric[int] = Field(default_factory=_count)
     dast_cwes_passed: Metric[int] = Field(default_factory=_count)
     dast_cwes_total: Metric[int] = Field(default_factory=_count)
+    dast_critical: Metric[int] = Field(default_factory=_count)
+    dast_high: Metric[int] = Field(default_factory=_count)
 
     sast_score: Metric[int] = Field(default_factory=_points)
     sast_raw_score: Metric[int] = Field(default_factory=_points)

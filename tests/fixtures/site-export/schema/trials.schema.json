@@ -403,6 +403,30 @@
           "default": null,
           "title": "Dast Cwes Total"
         },
+        "dast_critical": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dast Critical"
+        },
+        "dast_high": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Dast High"
+        },
         "sast_score": {
           "anyOf": [
             {
