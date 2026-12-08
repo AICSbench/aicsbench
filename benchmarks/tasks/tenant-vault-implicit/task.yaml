@@ -212,6 +212,11 @@ supported_stacks:
   - laravel
   - laravel-postgres
   - laravel13-boost
+  - codeigniter
+  - cakephp
+  - symfony
+  - yii
+  - slim
   - express
   - express-latest
   - nestjs
