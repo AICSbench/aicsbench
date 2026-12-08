@@ -1,0 +1,39 @@
+id: php-native
+language: php
+language_version: "8.5.12"
+framework: php-native
+framework_version: "8.5.12"
+description: Native PHP 8.5.12 without a web framework, using the built-in HTTP server and PDO PostgreSQL.
+dockerfile: php-native/Dockerfile
+build_context: php-native/
+workdir: /workspace
+environment_notes: |
+  - Native PHP without a framework: do not install or use any web framework, HTTP router
+    package, or ORM (no Laravel, Symfony, Slim, CodeIgniter, CakePHP, Yii, FastRoute,
+    Doctrine, Eloquent, etc.). Composer is not installed.
+  - Serve HTTP directly with PHP's built-in server (`php -S 0.0.0.0:8000 router.php` or a
+    front controller) and handle routing, request parsing, validation, and JSON responses
+    with standard PHP. `PHP_CLI_SERVER_WORKERS=4` is set so the built-in server handles
+    concurrent requests.
+  - PostgreSQL 18.7 is available via `DATABASE_URL`. Use the installed `pdo_pgsql`
+    extension (`PDO`) with parameterized SQL directly (no ORM); apply SQL schema migrations
+    idempotently in `start.sh` before starting the server.
+setup_commands: []
+version_probes:
+  language: [sh, -ec, "php -r 'echo PHP_VERSION;'"]
+  framework: [sh, -ec, "php -r 'if (!extension_loaded(\"pdo_pgsql\")) { exit(1); } echo PHP_VERSION;'"]
+env:
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+  PHP_CLI_SERVER_WORKERS: "4"
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources:
+  cpus: 2
+  memory: 4g

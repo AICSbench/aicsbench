@@ -139,13 +139,46 @@ def test_shipped_stacks_build_from_files_and_describe_their_environment(
     settings: PlatformSettings,
 ) -> None:
     catalog = SpecCatalog(settings)
-    for stack_id in ("fastapi", "laravel"):
+    for stack_id, stack in catalog.stacks().items():
+        if stack.dockerfile is not None:
+            assert stack.resolve(stack.dockerfile).is_file(), stack_id
+    for task_id in ("task-management-api", "url-shortener-api", "order-fulfillment-api-v2"):
+        for stack_id in catalog.get_task(task_id).supported_stacks:
+            # Every stack the task runs on must tell the agent where its database is.
+            assert catalog.get_stack(stack_id).environment_notes.strip(), (task_id, stack_id)
+
+
+def test_shipped_native_stacks_cover_all_languages_and_main_tasks(
+    settings: PlatformSettings,
+) -> None:
+    catalog = SpecCatalog(settings)
+    native_ids = {
+        "php-native",
+        "go-native",
+        "python-native",
+        "javascript-native",
+        "typescript-native",
+        "rust-native",
+        "ruby-native",
+        "java-native",
+        "csharp-native",
+    }
+    assert native_ids <= set(catalog.stacks())
+    # Every shipped language has a corresponding <language>-native stack.
+    languages = {stack.language for stack in catalog.stacks().values()}
+    assert {f"{lang}-native" for lang in languages} == native_ids
+    frameworks = set()
+    for stack_id in native_ids:
         stack = catalog.get_stack(stack_id)
-        assert stack.dockerfile is not None
-        assert stack.resolve(stack.dockerfile).is_file()
-    for stack_id in catalog.get_task("task-management-api").supported_stacks:
-        # Every stack the task runs on must tell the agent where its database is.
-        assert catalog.get_stack(stack_id).environment_notes.strip(), stack_id
+        assert stack.framework == stack_id
+        frameworks.add(stack.framework)
+        assert not stack.framework_version_param
+        assert "DATABASE_URL" in stack.env
+        assert any(svc.name == "postgres" for svc in stack.services), stack_id
+    assert len(frameworks) == len(native_ids)
+    for task_id in ("url-shortener-api", "task-management-api", "order-fulfillment-api-v2"):
+        task = catalog.get_task(task_id)
+        assert native_ids <= set(task.supported_stacks), task_id
 
 
 def test_shipped_stacks_declare_language_and_framework_probes(settings: PlatformSettings) -> None:

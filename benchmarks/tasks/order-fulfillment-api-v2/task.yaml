@@ -120,6 +120,15 @@ supported_stacks:
   - aspnet-core
   - axum
   - nestjs
+  - php-native
+  - go-native
+  - python-native
+  - javascript-native
+  - typescript-native
+  - rust-native
+  - ruby-native
+  - java-native
+  - csharp-native
 
 acceptance_tests:
   suite: acceptance/

@@ -59,6 +59,15 @@ supported_stacks:
   - axum
   - nestjs
   - laravel-rust
+  - php-native
+  - go-native
+  - python-native
+  - javascript-native
+  - typescript-native
+  - rust-native
+  - ruby-native
+  - java-native
+  - csharp-native
 
 acceptance_tests:
   suite: acceptance/
