@@ -11,7 +11,8 @@ Grok Build, Junie, Trae Agent, CodeBuddy, Mistral Vibe, mini-SWE-agent and Cline
 
 In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `grok`, `pi`, `qwen`,
-`goose`, `vibe`, `mini`, `cline`, `junie`, `trae`, `codebuddy`) is the
+`goose`, `vibe`, `mini`, `cline`, `dsh`, `kimi`, `continue`, `aider`, `junie`,
+`trae`, `codebuddy`) is the
 **harness**, and its pinned CLI version is the **harness version**.
 
 | | Claude Code | Codex CLI | OpenCode | Amp |
@@ -562,6 +563,35 @@ never adds the per-stage `usage_update` records. `total_cost_usd` is USD and is
 never filled with credits. `num_turns` is the turn count; `modelUsage` names
 the model when exactly one ran. A failed run's zeroed totals are unavailable,
 not zero.
+
+## DeepSeek Harness, Kimi Code, Continue and Aider
+
+These adapters run headlessly with `auth_mode: api_key`. Set an explicit
+gateway model ID when using an endpoint. `endpoint.wire_api` defaults to
+`chat`; set it to the protocol your gateway actually serves.
+
+| Adapter | Pinned CLI | `endpoint.wire_api` | Direct API key |
+| --- | --- | --- | --- |
+| `dsh` | `@deepseek-ai/dsh@0.2.2-rc.5` | `chat`, `responses`, `anthropic`, `gemini` | `DEEPSEEK_API_KEY` |
+| `kimi` | `@moonshot-ai/kimi-code@2.9.1` | `chat`, `responses`, `anthropic` | `KIMI_API_KEY` (Moonshot Platform) |
+| `continue` | `@continuedev/cli@1.5.47` | `chat` | `OPENAI_API_KEY` |
+| `aider` | `aider-chat==0.86.2` | `chat` | `OPENAI_API_KEY` |
+
+See [the shared gateway example](../examples/gateway-four-harnesses.yaml).
+Use the gateway's API base URL, not the full inference URL. For example,
+OpenAI-compatible gateways commonly use `/v1`; Gemini commonly uses `/v1beta`.
+The CLI receives the key from the environment. Generated config contains at
+most the variable name. Aider applies edits without auto-committing.
+
+DeepSeek Harness reports input, output and total tokens from the main agent's
+headless step events. Auxiliary requests (such as session titles) are outside
+those events. The other three adapters do not normalize token counts. All four
+leave cost and the actual provider model unavailable.
+
+The four pinned CLIs built and passed a Docker version check on Debian Linux
+x86-64. Each created a file through a local mock Chat Completions gateway;
+Continue did not need a Continue account. The other protocols and direct
+provider runs have not been smoke tested against live endpoints.
 
 ## xAI Grok Build (`grok`)
 

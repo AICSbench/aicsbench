@@ -14,6 +14,13 @@ from aicsbench.config.auth import AgentAuthConfig
 from aicsbench.config.task import Timeouts
 from aicsbench.models.enums import AuthMode, ToolingMode
 
+GATEWAY_WIRE_APIS = {
+    "aider": ("chat",),
+    "continue": ("chat",),
+    "dsh": ("chat", "responses", "anthropic", "gemini"),
+    "kimi": ("chat", "responses", "anthropic"),
+}
+
 
 def _plain_run_title(value: str) -> str:
     if not value.isprintable() or "<" in value or ">" in value:
@@ -49,10 +56,10 @@ class EndpointConfig(StrictModel):
     api_key_env: str = Field(
         description="Name of the host environment variable holding the gateway key.",
     )
-    wire_api: Literal["chat", "responses", "anthropic"] | None = Field(
+    wire_api: Literal["chat", "responses", "anthropic", "gemini"] | None = Field(
         default=None,
-        description="Codex, Junie, Trae and CodeBuddy read it; the other adapters ignore it. "
-        "'anthropic' selects the Anthropic Messages protocol where an adapter supports it.",
+        description="Endpoint protocol for Codex, DeepSeek Harness, Kimi, Continue, "
+        "Aider, Junie, Trae and CodeBuddy.",
     )
 
     @property
@@ -208,8 +215,27 @@ class AgentSelection(StrictModel):
         """
         if self.endpoint is None:
             return self
+        if self.agent == "codex" and self.endpoint.wire_api in {"anthropic", "gemini"}:
+            raise ValueError("codex endpoint wire_api must be chat or responses")
+        supported_wires = GATEWAY_WIRE_APIS.get(self.agent)
+        if supported_wires and (self.endpoint.wire_api or "chat") not in supported_wires:
+            raise ValueError(f"{self.agent} endpoint wire_api must be one of {supported_wires}")
         if (
-            self.agent in {"codebuddy", "copilot", "goose", "grok", "junie", "pi", "qwen", "trae"}
+            self.agent
+            in {
+                "aider",
+                "codebuddy",
+                "continue",
+                "copilot",
+                "dsh",
+                "goose",
+                "grok",
+                "junie",
+                "kimi",
+                "pi",
+                "qwen",
+                "trae",
+            }
             and not self.model
         ):
             raise ValueError(
