@@ -76,6 +76,9 @@ You can override any of them per agent in the experiment file.
 | Junie | **not supported** (a fresh container cannot complete the interactive JetBrains login) | **requires an `endpoint`**: the generated profile's `apiKey: "${<api_key_env>}"` holds the gateway key by name. No Junie token is needed for a custom profile. |
 | Trae Agent | **not supported** (no login flow) | **requires an `endpoint`**: the key is renamed into the provider's own variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`) |
 | CodeBuddy CLI | **not supported** (interactive Tencent sign-in) | **requires an `endpoint`** *and* a platform session: the endpoint's `api_key_env` supplies the gateway key, and `CODEBUDDY_AUTH_TOKEN` must hold a real Tencent session because the model layer rejects the anonymous session `CODEBUDDY_API_KEY` alone creates |
+| Mistral Vibe | **not supported** (a Mistral sign-in is interactive) | env `MISTRAL_API_KEY`; an endpoint run uses the endpoint's `api_key_env` |
+| mini-SWE-agent | **not supported** | env `OPENAI_API_KEY` (or `ANTHROPIC_API_KEY` for the Messages wire); an endpoint run renames the gateway key into it |
+| Cline CLI | **not supported** | env `CLINE_API_KEY` for Cline's own account provider (the CLI default); an OpenAI/Anthropic-keyed run needs an `endpoint` with an explicit `wire_api`, where the key is read from that provider's variable and never written to the generated profile |
 
 Amp has no subscription/login-file mode: `amp login` stores a short-lived
 session token that the CLI cannot refresh from an environment variable, so an
@@ -93,6 +96,16 @@ Kilo's endpoint mode registers a `bench` provider in `KILO_CONFIG_CONTENT`
 with the key referenced as `{env:<api_key_env>}`; the image also sets
 `KILO_DISABLE_PROJECT_CONFIG=1`, and `--pure` disables external plugins.
 Subscription runs use the `kilo auth login` file.
+
+Vibe, mini and Cline are API-key only, and each takes the protocol explicitly
+(`api_style` for Vibe, `wire_api` for mini and Cline: `chat`, `responses` or
+`messages`). Vibe writes a generated `config.toml`; mini a generated config
+plus the shipped `mini.yaml`; Cline a generated `providers.json` under its
+per-trial data dir. All three keep the key's variable name only and are removed
+after the run. Vibe's and mini's Messages wire needs the API root as the base
+URL (both append `/v1/messages`); Cline appends `/messages` to the base URL.
+See [agents.md](agents.md#mistral-vibe),
+[agents.md](agents.md#mini-swe-agent) and [agents.md](agents.md#cline-cli).
 
 Cursor is API-key only: use `CURSOR_API_KEY` and `auth_mode: api_key`. The
 adapter rejects `subscription` and custom endpoints because Cursor CLI speaks
