@@ -1754,7 +1754,8 @@ def test_junie_image_layer_pins_the_release_archive() -> None:
         "https://github.com/JetBrains/junie/releases/download/4231.3/"
         "junie-release-4231.3-linux-$arch.zip"
     ) in install
-    assert "install -m 0755 /tmp/junie-pkg/junie /usr/local/bin/junie" in install
+    assert "unzip -q /tmp/junie.zip -d /opt/junie" in install
+    assert 'exec /opt/junie/junie "$@"' in install
     assert layer.env["JUNIE_SKIP_UPDATE_CHECK"] == "true"
 
 
@@ -1995,7 +1996,7 @@ def test_trae_image_layer_pins_the_commit() -> None:
         "trae-agent @ git+https://github.com/bytedance/trae-agent.git"
         "@e839e559ac61bdd0e057c375dd1dee391fee797d"
     ) in install
-    assert layer.requires == ["uv", "git"]
+    assert layer.requires == ["git"]
     # The pinned tree-sitter-languages has no 3.13 wheel and the import path
     # needs docker and pexpect.
     assert "uv venv --python 3.12 /opt/trae" in install

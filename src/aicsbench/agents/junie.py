@@ -132,20 +132,20 @@ class JunieAdapter(CliAgentAdapter):
             requires=["unzip"],
             install_commands=[
                 # The release archive holds the launcher at its root; a pinned
-                # build tag (never 'latest', which moves) keeps the measured
-                # CLI fixed. The launcher checks its own SHA-256 before use.
-                'arch=$(uname -m); case "$arch" in '
+                # build tag keeps the CLI fixed. Keep junie-app next to the
+                # launcher: it resolves the binary relative to its own path.
+                'set -e; arch=$(uname -m); case "$arch" in '
                 "x86_64|amd64) arch=amd64 ;; "
                 "aarch64|arm64) arch=aarch64 ;; "
                 '*) echo "junie: unsupported architecture $arch" >&2; exit 1 ;; esac; '
-                "mkdir -p /opt/junie /tmp/junie-pkg; "
+                "mkdir -p /opt/junie; "
                 "curl -fsSL -o /tmp/junie.zip "
                 f"https://github.com/JetBrains/junie/releases/download/{self.cli_version}"
                 f"/junie-release-{self.cli_version}-linux-$arch.zip; "
-                "unzip -q /tmp/junie.zip -d /tmp/junie-pkg; "
-                "install -m 0755 /tmp/junie-pkg/junie /usr/local/bin/junie; "
-                "install -m 0755 /tmp/junie-pkg/junie-app/bin/junie /opt/junie/junie; "
-                "rm -rf /tmp/junie.zip /tmp/junie-pkg; "
+                "unzip -q /tmp/junie.zip -d /opt/junie; "
+                "printf '%s\\n' '#!/bin/sh' 'exec /opt/junie/junie \"$@\"' "
+                "> /usr/local/bin/junie; chmod 0755 /usr/local/bin/junie; "
+                "rm -f /tmp/junie.zip; "
                 "junie --version",
             ],
             env={

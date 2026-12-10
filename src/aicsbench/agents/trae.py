@@ -127,15 +127,21 @@ class TraeAgentAdapter(CliAgentAdapter):
         return AgentImageLayer(
             agent=self.name,
             cli_version=self.cli_version,
-            requires=["uv", "git"],
+            requires=["git"],
             install_commands=[
+                "curl -fsSL --retry 3 -o /tmp/uv-install.sh "
+                "https://astral.sh/uv/0.13.13/install.sh && "
+                "echo '6a1d7a83617dc91eaf8a991bc49a9995582d729805fb49eccc4706e9066c0f4d"
+                "  /tmp/uv-install.sh' | sha256sum -c - && "
+                "UV_INSTALL_DIR=/opt/uv UV_NO_MODIFY_PATH=1 sh /tmp/uv-install.sh && "
+                "rm -f /tmp/uv-install.sh",
                 # Upstream ships as a Python package with a console script. The
                 # pinned commit's tree-sitter-languages has no wheel for 3.13
                 # and its mcp/tree-sitter pins need pydantic 2.11, so the
                 # virtualenv is built on Python 3.12 with uv (which downloads
                 # that interpreter) and the commit is installed, never main.
-                "uv venv --python 3.12 /opt/trae",
-                "uv pip install --python /opt/trae/bin/python --quiet "
+                "UV_PYTHON_INSTALL_DIR=/opt/uv/python /opt/uv/uv venv --python 3.12 /opt/trae",
+                "/opt/uv/uv pip install --python /opt/trae/bin/python --quiet "
                 "'pydantic==2.11.7' 'docker>=7.1.0' 'pexpect>=4.9.0' "
                 "'trae-agent @ git+https://github.com/bytedance/trae-agent.git"
                 f"@{self.cli_version}'",
