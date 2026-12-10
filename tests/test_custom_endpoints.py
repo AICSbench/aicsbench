@@ -346,6 +346,27 @@ def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> No
         AgentSelection.model_validate({"agent": agent, "endpoint": endpoint_payload()})
 
 
+@pytest.mark.parametrize(
+    ("agent", "wire", "supported"),
+    [
+        ("continue", "anthropic", False),
+        ("continue", "chat", True),
+        ("aider", "responses", False),
+        ("kimi", "gemini", False),
+        ("kimi", "responses", True),
+        ("dsh", "gemini", True),
+    ],
+)
+def test_gateway_harness_endpoint_protocol(agent: str, wire: str, supported: bool) -> None:
+    payload = selection(agent, "model")
+    payload["endpoint"] = {**endpoint_payload(), "wire_api": wire}
+    if supported:
+        assert AgentSelection.model_validate(payload).endpoint is not None
+    else:
+        with pytest.raises(ValueError, match=f"{agent} endpoint wire_api"):
+            AgentSelection.model_validate(payload)
+
+
 def test_endpoint_model_form_is_required_only_for_provider_model_harnesses() -> None:
     # Only Kilo and OpenCode require 'provider/model': the other harnesses may
     # run a bare model ID through the gateway.

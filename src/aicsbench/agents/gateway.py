@@ -19,6 +19,7 @@ from aicsbench.agents.cli import (
 )
 from aicsbench.agents.registry import register_agent
 from aicsbench.config.auth import AgentAuthConfig
+from aicsbench.config.experiment import GATEWAY_WIRE_APIS
 from aicsbench.environment.base import AgentImageLayer, CommandResult
 from aicsbench.errors import ConfigurationError
 from aicsbench.models.enums import AuthMode
@@ -30,7 +31,6 @@ class _GatewayCLI(CliAgentAdapter):
     key_env: ClassVar[str] = "OPENAI_API_KEY"
     default_url: ClassVar[str] = "https://api.openai.com/v1"
     default_model: ClassVar[str] = "gpt-4.1"
-    wire_apis: ClassVar[tuple[str, ...]] = ("chat",)
     config_path: ClassVar[str]
     config_home_env: ClassVar[str]
     node_version: ClassVar[str | None] = None
@@ -72,9 +72,10 @@ class _GatewayCLI(CliAgentAdapter):
         if endpoint is None:
             return self.default_url, self.key_env, task.model or self.default_model, "chat"
         wire = endpoint.wire_api or "chat"
-        if wire not in self.wire_apis:
+        supported_wires = GATEWAY_WIRE_APIS[self.name]
+        if wire not in supported_wires:
             raise ConfigurationError(
-                f"{self.name} supports these endpoint protocols: {self.wire_apis}"
+                f"{self.name} supports these endpoint protocols: {supported_wires}"
             )
         if not task.model:
             raise ConfigurationError(f"{self.name} needs an explicit model with a custom endpoint")
@@ -119,7 +120,6 @@ class DeepSeekHarnessAdapter(_GatewayCLI):
     key_env = "DEEPSEEK_API_KEY"
     default_url = "https://api.deepseek.com/v1"
     default_model = "deepseek-flash"
-    wire_apis = ("chat", "responses", "anthropic", "gemini")
     config_home_env = "DSH_HOME"
     config_path = "cordis.patch.yml"
 
@@ -214,7 +214,6 @@ class KimiCodeAdapter(_GatewayCLI):
     key_env = "KIMI_API_KEY"
     default_url = "https://api.moonshot.ai/v1"
     default_model = "kimi-k2.5"
-    wire_apis = ("chat", "responses", "anthropic")
     config_home_env = "KIMI_CODE_HOME"
     config_path = "config.toml"
 
@@ -327,7 +326,9 @@ class AiderAdapter(_GatewayCLI):
             "sh",
             "-c",
             'set -eu; OPENAI_API_KEY=$(printenv "$1"); export OPENAI_API_KEY; '
-            'shift; exec aider --config "$AICSBENCH_AIDER_HOME/aider.yml" "$@"',
+            'shift; exec aider --config "$AICSBENCH_AIDER_HOME/aider.yml" '
+            '--chat-history-file "$AICSBENCH_AIDER_HOME/chat.md" '
+            '--input-history-file "$AICSBENCH_AIDER_HOME/input.history" "$@"',
             "sh",
             key,
             "--env-file",
@@ -340,6 +341,8 @@ class AiderAdapter(_GatewayCLI):
             "--no-stream",
             "--yes-always",
             "--model",
+            f"openai/{model}",
+            "--weak-model",
             f"openai/{model}",
             "--message",
             task.prompt,

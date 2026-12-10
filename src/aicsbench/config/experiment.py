@@ -14,6 +14,13 @@ from aicsbench.config.auth import AgentAuthConfig
 from aicsbench.config.task import Timeouts
 from aicsbench.models.enums import AuthMode, ToolingMode
 
+GATEWAY_WIRE_APIS = {
+    "aider": ("chat",),
+    "continue": ("chat",),
+    "dsh": ("chat", "responses", "anthropic", "gemini"),
+    "kimi": ("chat", "responses", "anthropic"),
+}
+
 
 def _plain_run_title(value: str) -> str:
     if not value.isprintable() or "<" in value or ">" in value:
@@ -210,6 +217,9 @@ class AgentSelection(StrictModel):
             return self
         if self.agent == "codex" and self.endpoint.wire_api in {"anthropic", "gemini"}:
             raise ValueError("codex endpoint wire_api must be chat or responses")
+        supported_wires = GATEWAY_WIRE_APIS.get(self.agent)
+        if supported_wires and (self.endpoint.wire_api or "chat") not in supported_wires:
+            raise ValueError(f"{self.agent} endpoint wire_api must be one of {supported_wires}")
         if (
             self.agent in {"aider", "continue", "copilot", "dsh", "goose", "kimi", "pi", "qwen"}
             and not self.model
