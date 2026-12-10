@@ -87,27 +87,42 @@ def test_bump_moves_the_pin_docs_and_tests_together(repo: Path) -> None:
     assert f'layer.cli_version == "{pi_pin}"' in tests
 
 
-def test_a_failed_write_restores_the_files_already_written(
-    repo: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("stage", ["write", "replace"])
+def test_a_failed_write_leaves_every_file_as_it_was(
+    repo: Path, monkeypatch: pytest.MonkeyPatch, stage: str
 ) -> None:
     codex = _harness("codex")
     old = upgrade.read_pin(codex, repo)
     paths = [repo / "src/aicsbench/agents/codex.py", repo / "docs/agents.md"]
     before = [path.read_text() for path in paths]
-    real_write = Path.write_text
 
-    def failing_write(self: Path, data: str, *args: object, **kwargs: object) -> int:
-        if self.name == "agents.md" and "99999.0.0" in data:
-            raise OSError("disk full")
-        return real_write(self, data, *args, **kwargs)  # type: ignore[arg-type]
+    if stage == "write":
+        # The staged copy of the docs is cut short, then the disk fills up.
+        real_write = Path.write_text
 
-    monkeypatch.setattr(Path, "write_text", failing_write)
+        def failing_write(self: Path, data: str, *args: Any, **kwargs: Any) -> int:
+            if self.name.startswith(".agents.md") and "99999.0.0" in data:
+                real_write(self, data[:10])
+                raise OSError("disk full")
+            return real_write(self, data, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "write_text", failing_write)
+    else:
+        real_replace = upgrade.os.replace
+
+        def failing_replace(src: Any, dst: Any) -> None:
+            if Path(dst).name == "agents.md":
+                raise OSError("disk full")
+            real_replace(src, dst)
+
+        monkeypatch.setattr(upgrade.os, "replace", failing_replace)
     [outcome] = upgrade.check([codex], {"codex": "99999.0.0"}, write=True, root=repo)
     monkeypatch.undo()
 
     assert outcome.error is not None and "disk full" in outcome.error
     assert [path.read_text() for path in paths] == before
     assert upgrade.read_pin(codex, repo) == old
+    assert not list(repo.rglob("*.upgrade-tmp"))
 
 
 @pytest.mark.parametrize(

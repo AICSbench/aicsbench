@@ -274,15 +274,34 @@ def apply_bump(harness: Harness, old: str, new: str, root: Path = ROOT) -> list[
     written: list[Path] = []
     try:
         for relative, (_, text) in planned.items():
-            (root / relative).write_text(text)
+            _replace(root / relative, text)
             written.append(relative)
         if read_pin(harness, root) != new:
             raise ValueError(f"{harness.name}: pin did not move to {new}")
-    except BaseException:
+    except BaseException as error:
+        unrestored: list[str] = []
         for relative in written:
-            (root / relative).write_text(planned[relative][0])
+            try:
+                _replace(root / relative, planned[relative][0])
+            except OSError as restore_error:
+                unrestored.append(f"{relative} ({restore_error})")
+        if unrestored:
+            raise RuntimeError(
+                f"{harness.name}: bump failed ({error}) and could not restore "
+                + ", ".join(unrestored)
+            ) from error
         raise
     return written
+
+
+def _replace(path: Path, text: str) -> None:
+    """Write ``text`` to ``path`` in one step: a failed write leaves the old file whole."""
+    staged = path.with_name(f".{path.name}.upgrade-tmp")
+    try:
+        staged.write_text(text)
+        os.replace(staged, path)
+    finally:
+        staged.unlink(missing_ok=True)
 
 
 def leftover_mentions(harness: Harness, old: str, root: Path = ROOT) -> list[str]:
