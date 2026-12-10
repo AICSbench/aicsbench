@@ -2,8 +2,8 @@
 
 An open-source platform that measures and compares how productive AI coding
 agents (Codex CLI, Claude Code, OpenCode, GitHub Copilot CLI, Kilo CLI, Cursor
-CLI, Pi, Qwen Code, Goose, Junie, Trae Agent, CodeBuddy CLI, and more) are
-across programming languages and frameworks.
+CLI, Grok Build, Pi, Qwen Code, Goose, Junie, Trae Agent, CodeBuddy CLI, and
+more) are across programming languages and frameworks.
 
 > **Status: Phase 5 in progress (public results and submissions).** Trials run in Docker with the
 > built-in CLI adapters ([docs/agents.md](docs/agents.md)). Repair attempts,
@@ -68,8 +68,8 @@ aicsbench dashboard --port 8765
 ```
 
 In results, the agent CLI is called the **harness** (`claude`, `codex`,
-`commandcode`, `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `pi`,
-`qwen`, `goose`, `vibe`, `mini`, `cline`, `junie`, `trae`, `codebuddy`);
+`commandcode`, `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `grok`,
+`pi`, `qwen`, `goose`, `vibe`, `mini`, `cline`, `junie`, `trae`, `codebuddy`);
 `--by harness_version` compares the versions it reported, and `--by` takes up
 to three comma-separated dimensions.
 `--tasks` (alias `--matrix`) compares the same groups across several tasks: one
@@ -240,7 +240,7 @@ src/aicsbench/
   cli/            Typer entry point (`aicsbench`)
   config/         Pydantic schemas: tasks, stacks, experiments, platform settings; YAML/JSON loader
   models/         Enums, metric schemas (with explicit availability), result records
-  agents/         AgentAdapter interface, registry, built-in claude/codex/commandcode/agy/opencode/amp/copilot/kilo/cursor/pi/qwen/goose/vibe/mini/cline/junie/trae/codebuddy adapters
+  agents/         AgentAdapter interface, registry, built-in claude/codex/commandcode/agy/opencode/amp/copilot/kilo/cursor/grok/pi/qwen/goose/vibe/mini/cline/junie/trae/codebuddy adapters
   environment/    ExecutionEnvironment interface, Docker implementation, per-trial workspaces
   orchestrator/   Planning (randomized, seeded), trial execution, git metrics, JUnit parsing
   dashboard.py     Loopback-only comparison dashboard
@@ -254,6 +254,7 @@ examples/gateway-copilot-kilo.yaml Example gateway experiment (Copilot BYOK + Ki
 examples/cursor-api-key.yaml Example API-key experiment (Cursor CLI)
 examples/gateway-pi-qwen-goose.yaml Example gateway experiment (Pi + Qwen Code + Goose)
 examples/gateway-junie-trae-codebuddy.yaml Example gateway experiment (Junie + Trae + CodeBuddy)
+examples/gateway-grok.yaml Example gateway experiment (Grok Build BYOK)
 examples/gateway-vibe-mini-cline.yaml Example gateway experiment (Vibe + mini-SWE-agent + Cline)
 tests/                   Unit tests (pytest); tests/integration needs Docker
 ```

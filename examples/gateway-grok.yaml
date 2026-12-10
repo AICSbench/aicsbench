@@ -1,0 +1,48 @@
+# xAI Grok Build through an OpenAI-compatible or Anthropic-compatible gateway.
+#
+# Grok Build's official BYOK path is a `[model.<name>]` entry in
+# $GROK_HOME/config.toml. The adapter generates it per trial from this
+# endpoint, so the config never holds the key: `env_key` names the host
+# variable and Grok reads it inside the container.
+#
+# This is *not* the `GROK_MODELS_BASE_URL` catalog path. That one fetches
+# {base_url}/models at startup and authenticates that request with
+# XAI_API_KEY only, so it cannot run with just a gateway key. The adapter
+# never sets it.
+#
+# `api_backend` selects the wire protocol:
+#   * chat_completions - OpenAI Chat Completions (the default)
+#   * responses        - OpenAI Responses
+#   * messages         - Anthropic Messages; the adapter also adds the
+#                        `x-api-key` and `anthropic-version` headers, because
+#                        the CLI itself sends `Authorization: Bearer`
+#
+#   export LITELLM_KEY=...
+#   aicsbench run --config examples/gateway-grok.yaml --dry-run
+#   aicsbench run --config examples/gateway-grok.yaml
+#
+# One experiment runs one backend: `api_backend` is an agent option, and the
+# gateway must serve the model on that protocol. Use the model ID your gateway
+# expects; a `<provider>/` prefix labels the endpoint and is stripped before
+# the ID is sent upstream.
+task: url-shortener-api
+agents:
+  - agent: grok
+    model: litegateway/deepseek-v4.1-flash
+    options:
+      api_backend: chat_completions   # or: responses, messages
+    # reasoning_effort: high          # --reasoning-effort; the generated entry
+    #                                 # declares the model as reasoning-capable
+    endpoint:
+      provider: litegateway
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: LITELLM_KEY
+stacks: [fastapi]
+trials: 1   # raise for a real experiment
+auth_mode: api_key
+tooling:
+  mode: standard
+randomize_order: true
+seed: 42
+labels:
+  purpose: gateway-grok-smoke

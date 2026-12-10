@@ -35,6 +35,7 @@ from aicsbench.agents import (  # noqa: E402, F401
     copilot,
     cursor,
     goose,
+    grok,
     junie,
     kilo,
     mini_swe,
