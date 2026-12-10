@@ -7,6 +7,7 @@ import shutil
 import sys
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import pytest
 
@@ -52,36 +53,85 @@ def test_each_pin_is_read_from_its_adapter() -> None:
         assert upgrade.read_pin(harness) == getattr(adapter, "cli_version", None)
 
 
+def _harness(name: str) -> Any:
+    return next(h for h in upgrade.HARNESSES if h.name == name)
+
+
 def test_bump_moves_the_pin_docs_and_tests_together(repo: Path) -> None:
+    # Read the pins first, so the test holds whatever the current pins are.
+    old_codebuddy = upgrade.read_pin(_harness("codebuddy"), repo)
+    pi_pin = upgrade.read_pin(_harness("pi"), repo)
     outcomes = upgrade.check(
-        [h for h in upgrade.HARNESSES if h.name in {"codebuddy", "junie", "vibe"}],
-        {"codebuddy": "2.999.0", "junie": "9999.1", "vibe": "9.9.9"},
+        [_harness(name) for name in ("codebuddy", "junie", "vibe")],
+        {"codebuddy": "99999.0.0", "junie": "999999.1", "vibe": "99999.9.9"},
         write=True,
         root=repo,
     )
     assert all(o.bumped and o.error is None for o in outcomes)
 
     assert (
-        'cli_version: ClassVar[str] = "2.999.0"'
+        'cli_version: ClassVar[str] = "99999.0.0"'
         in (repo / "src/aicsbench/agents/codebuddy.py").read_text()
     )
     docs = (repo / "docs/agents.md").read_text()
-    assert "`@tencent-ai/codebuddy-code@2.999.0`" in docs
-    assert "@tencent-ai/codebuddy-code@2.189.0" not in docs
-    assert "Junie CLI `9999.1`" in docs
-    assert "`mistral-vibe==9.9.9`" in docs
+    assert "`@tencent-ai/codebuddy-code@99999.0.0`" in docs
+    assert f"@tencent-ai/codebuddy-code@{old_codebuddy}`" not in docs
+    assert "Junie CLI `999999.1`" in docs
+    assert "`mistral-vibe==99999.9.9`" in docs
 
     tests = (repo / "tests/test_builtin_adapters.py").read_text()
-    assert 'layer.cli_version == "2.999.0"' in tests
-    assert "junie-release-9999.1-linux-$arch.zip" in tests
-    assert '"mistral-vibe==9.9.9"' in (repo / "tests/test_new_harnesses.py").read_text()
+    assert 'layer.cli_version == "99999.0.0"' in tests
+    assert "junie-release-999999.1-linux-$arch.zip" in tests
+    assert '"mistral-vibe==99999.9.9"' in (repo / "tests/test_new_harnesses.py").read_text()
     # Only the bumped adapters' tests change: another adapter's pin stays put.
-    assert 'layer.cli_version == "1.8.0"' in tests
+    assert f'layer.cli_version == "{pi_pin}"' in tests
+
+
+def test_a_failed_write_restores_the_files_already_written(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    codex = _harness("codex")
+    old = upgrade.read_pin(codex, repo)
+    paths = [repo / "src/aicsbench/agents/codex.py", repo / "docs/agents.md"]
+    before = [path.read_text() for path in paths]
+    real_write = Path.write_text
+
+    def failing_write(self: Path, data: str, *args: object, **kwargs: object) -> int:
+        if self.name == "agents.md" and "99999.0.0" in data:
+            raise OSError("disk full")
+        return real_write(self, data, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "write_text", failing_write)
+    [outcome] = upgrade.check([codex], {"codex": "99999.0.0"}, write=True, root=repo)
+    monkeypatch.undo()
+
+    assert outcome.error is not None and "disk full" in outcome.error
+    assert [path.read_text() for path in paths] == before
+    assert upgrade.read_pin(codex, repo) == old
+
+
+@pytest.mark.parametrize(
+    ("name", "candidate"),
+    [
+        # Offline, nothing says whether one commit descends from the other.
+        ("trae", "0123456789abcdef0123456789abcdef01234567"),
+        # A different build from the same day: its hash gives no order.
+        ("cursor", None),
+    ],
+)
+def test_unordered_candidates_are_not_bumped(repo: Path, name: str, candidate: str | None) -> None:
+    harness = _harness(name)
+    pinned = upgrade.read_pin(harness, repo)
+    if candidate is None:
+        candidate = f"{pinned[:10]}-0000000"
+    [outcome] = upgrade.check([harness], {name: candidate}, write=True, root=repo)
+    assert not outcome.bumped and outcome.error is not None
+    assert upgrade.read_pin(harness, repo) == pinned
 
 
 def test_dry_run_and_older_versions_change_nothing(repo: Path) -> None:
     before = (repo / "src/aicsbench/agents/codex.py").read_text()
-    codex = next(h for h in upgrade.HARNESSES if h.name == "codex")
+    codex = _harness("codex")
     pinned = upgrade.read_pin(codex, repo)
 
     [dry] = upgrade.check([codex], {"codex": "999.0.0"}, write=False, root=repo)

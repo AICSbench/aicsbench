@@ -237,17 +237,22 @@ def _rewrite_tests(text: str, adapter: str, old: str, new: str) -> str:
 
 
 def apply_bump(harness: Harness, old: str, new: str, root: Path = ROOT) -> list[Path]:
-    """Move ``harness`` from ``old`` to ``new``; return the files changed."""
-    changed: list[Path] = []
+    """Move ``harness`` from ``old`` to ``new``; return the files changed.
+
+    Every new file text is prepared before anything is written, and the files
+    already written are restored if a later write fails, so the pin, docs and
+    tests either all move or all stay put.
+    """
+    planned: dict[Path, tuple[str, str]] = {}  # relative path -> (original, new text)
 
     source = root / harness.path
-    lines = source.read_text().splitlines(keepends=True)
+    original = source.read_text()
+    lines = original.splitlines(keepends=True)
     index, current = _pin_line(harness, [line.rstrip("\n") for line in lines])
     if current != old:
         raise ValueError(f"{harness.name}: pinned {current}, expected {old}")
     lines[index] = lines[index].replace(f'"{old}"', f'"{new}"', 1)
-    source.write_text("".join(lines))
-    changed.append(harness.path)
+    planned[harness.path] = (original, "".join(lines))
 
     for doc in DOC_FILES:
         path = root / doc
@@ -257,20 +262,27 @@ def apply_bump(harness: Harness, old: str, new: str, root: Path = ROOT) -> list[
         for template in harness.specs():
             text = _spec_pattern(template, old).sub(template.replace("{version}", new), text)
         if text != original:
-            path.write_text(text)
-            changed.append(doc)
+            planned[doc] = (original, text)
 
     for pattern in TEST_GLOBS:
         for path in sorted(root.glob(pattern)):
             original = path.read_text()
             text = _rewrite_tests(original, harness.adapter, old, new)
             if text != original:
-                path.write_text(text)
-                changed.append(path.relative_to(root))
+                planned[path.relative_to(root)] = (original, text)
 
-    if read_pin(harness, root) != new:
-        raise ValueError(f"{harness.name}: pin did not move to {new}")
-    return changed
+    written: list[Path] = []
+    try:
+        for relative, (_, text) in planned.items():
+            (root / relative).write_text(text)
+            written.append(relative)
+        if read_pin(harness, root) != new:
+            raise ValueError(f"{harness.name}: pin did not move to {new}")
+    except BaseException:
+        for relative in written:
+            (root / relative).write_text(planned[relative][0])
+        raise
+    return written
 
 
 def leftover_mentions(harness: Harness, old: str, root: Path = ROOT) -> list[str]:
@@ -389,13 +401,18 @@ def is_newer(harness: Harness, current: str, candidate: str, *, offline: bool = 
         return False
     if harness.source == "github-commit":
         if offline:
-            return True
+            # Only GitHub can tell whether one commit descends from another.
+            raise ValueError("cannot order commits offline; bump this pin by hand")
         compare = _json(
             f"https://api.github.com/repos/{harness.package}/compare/{current}...{candidate}"
         )
         return compare.get("status") == "ahead"
     if harness.source == "cursor":
-        return candidate[:10] >= current[:10]
+        # Builds are named by date and hash; the hash says nothing about order,
+        # so two different builds from the same day are left to a human.
+        if candidate[:10] == current[:10]:
+            raise ValueError(f"cannot order same-day builds {current} and {candidate}")
+        return candidate[:10] > current[:10]
     old, new = _parse(current), _parse(candidate)
     if old is not None and new is not None:
         return new > old
