@@ -8,6 +8,11 @@ from typing import Any
 
 import pytest
 
+try:  # tomllib is 3.11+; the suite also runs on 3.10.
+    import tomllib
+except ModuleNotFoundError:  # pragma: no cover - Python 3.10 only
+    import tomli as tomllib
+
 from aicsbench.agents import AgentTask, default_registry
 from aicsbench.agents.agy import AgyAdapter
 from aicsbench.agents.amp import AmpAdapter
@@ -18,6 +23,7 @@ from aicsbench.agents.commandcode import CommandCodeAdapter
 from aicsbench.agents.copilot import CopilotAdapter
 from aicsbench.agents.cursor import CursorAdapter
 from aicsbench.agents.goose import GooseAdapter, split_base_url
+from aicsbench.agents.grok import GrokAdapter
 from aicsbench.agents.kilo import KiloAdapter
 from aicsbench.agents.opencode import OpenCodeAdapter
 from aicsbench.agents.pi import PI_MODELS_ENV, PiAdapter
@@ -138,6 +144,7 @@ def test_builtins_are_registered() -> None:
         "cursor",
         "dsh",
         "goose",
+        "grok",
         "kilo",
         "kimi",
         "opencode",
@@ -1773,3 +1780,312 @@ def test_pi_endpoint_declares_reasoning_only_when_an_effort_is_requested(tmp_pat
     ]["bench"]["models"][0]
     assert loud["reasoning"] is True
     assert loud["thinkingLevelMap"]["high"] == "high"
+
+
+# -- Grok Build ---------------------------------------------------------------------
+
+
+def test_grok_image_layer_pins_the_official_linux_build() -> None:
+    layer = GrokAdapter().image_layer()
+    assert layer.cli_version == "1.0.104"
+    assert layer.requires == []
+    install = " ".join(layer.install_commands)
+    # The installer script resolves 'stable' to whatever is current; the
+    # pinned artifact URL keeps the measured binary fixed.
+    # The version is interpolated at build time: ${VERSION} is not a Docker
+    # build argument and would expand to an empty string.
+    assert "https://x.ai/cli/grok-1.0.104-linux-${arch}" in install
+    assert "VERSION" not in install.replace("--version", "")
+    assert "x86_64|amd64) arch=x86_64" in install
+    assert "aarch64|arm64) arch=aarch64" in install
+    assert "grok --version" in install
+    assert "latest" not in install
+    assert layer.env["GROK_DISABLE_AUTOUPDATER"] == "1"
+
+
+def test_grok_auth_modes() -> None:
+    adapter = GrokAdapter()
+    # The signed-in store is $GROK_HOME/auth.json; a fresh container cannot
+    # run the browser or device-code flow, so it is copied in.
+    sub = adapter.default_auth(AuthMode.SUBSCRIPTION)
+    assert sub.env == []
+    assert sub.files[0].target == "/home/agent/.grok/auth.json"
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["XAI_API_KEY"]
+    assert adapter.capabilities().supported_auth_modes == (
+        AuthMode.SUBSCRIPTION,
+        AuthMode.API_KEY,
+    )
+
+
+def test_grok_rejects_unknown_options_and_backends() -> None:
+    with pytest.raises(ValueError, match="unknown grok options"):
+        GrokAdapter().validate_options({"base_url": "x"})
+    with pytest.raises(ValueError, match="api_backend"):
+        GrokAdapter().validate_options({"api_backend": "anthropic"})
+
+
+def test_grok_command(tmp_path: Path) -> None:
+    cmd = GrokAdapter().build_command(
+        task(tmp_path, model="grok-4.6", reasoning_effort="high", auth_mode=AuthMode.API_KEY)
+    )
+    assert cmd[0] == "grok"
+    assert cmd[cmd.index("--output-format") + 1] == "json"
+    assert "--always-approve" in cmd and "--no-auto-update" in cmd
+    assert cmd[cmd.index("--sandbox") + 1] == "disabled"
+    # Subagents pick their own model and web tools egress past the gateway.
+    assert cmd[cmd.index("--disallowed-tools") + 1] == "Agent,web_search,web_fetch"
+    assert cmd[cmd.index("--cwd") + 1] == "/workspace"
+    assert cmd[cmd.index("--model") + 1] == "grok-4.6"
+    assert cmd[cmd.index("--reasoning-effort") + 1] == "high"
+    assert cmd[-2:] == ["-p", "Build the API"]
+
+
+def test_grok_endpoint_needs_an_explicit_model(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="http://gw:4000/v1", api_key_env="LITELLM_KEY"
+    )
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        GrokAdapter().build_command(task(tmp_path, endpoint=endpoint, auth_mode=AuthMode.API_KEY))
+
+
+@pytest.mark.parametrize("backend", ["chat_completions", "responses", "messages"])
+def test_grok_generated_config_selects_the_endpoint(tmp_path: Path, backend: str) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm",
+        base_url="https://gw.example.com/v1",
+        api_key_env="LITELLM_KEY",
+    )
+    adapter = GrokAdapter({"api_backend": backend})
+    with_endpoint = task(
+        tmp_path,
+        model="litellm/deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    text = adapter.config_toml(with_endpoint)
+    document = tomllib.loads(text)
+    entry = document["model"]["deepseek-v4.1-flash"]
+    assert entry["model"] == "deepseek-v4.1-flash"
+    assert entry["base_url"] == "https://gw.example.com/v1"
+    assert entry["env_key"] == "LITELLM_KEY"
+    assert entry["api_backend"] == backend
+    # The title call is separate from -m and otherwise uses the built-in
+    # grok-4.6; it is pinned to the gateway entry.
+    assert document["models"]["session_summary"] == "deepseek-v4.1-flash"
+    assert document["models"]["default"] == "deepseek-v4.1-flash"
+    assert document["features"]["turn_summary"] is False
+    assert document["features"]["remote_fetch"] is False
+    # A dead gateway would otherwise be retried 15 times and look like a timeout.
+    assert document["models"]["max_retries"] == 1
+    assert document["cli"]["auto_update"] is False
+    # The key is named, never written.
+    assert "LITELLM_KEY" in text and "sk-" not in text
+    assert adapter.command_model(with_endpoint) == "deepseek-v4.1-flash"
+    assert adapter.endpoint_env(with_endpoint)["GROK_HOME"].startswith("/tmp/aicsbench-grok-")
+
+
+def test_grok_messages_backend_adds_anthropic_headers(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="LITELLM_KEY"
+    )
+    adapter = GrokAdapter({"api_backend": "messages"})
+    document = tomllib.loads(
+        adapter.config_toml(
+            task(tmp_path, model="m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+        )
+    )
+    headers = document["model"]["m"]["env_http_headers"]
+    # The CLI sends Authorization: Bearer for the Messages protocol; the
+    # documented Anthropic headers are added. Both map a header to an
+    # environment variable name, so the version is carried by its own
+    # non-secret variable that the adapter sets for the agent command.
+    assert headers["x-api-key"] == "LITELLM_KEY"
+    assert headers["anthropic-version"] == "AICSBENCH_GROK_ANTHROPIC_VERSION"
+    with_endpoint = task(tmp_path, model="m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+    assert adapter.endpoint_env(with_endpoint)["AICSBENCH_GROK_ANTHROPIC_VERSION"] == ("2023-06-01")
+
+
+def test_grok_chat_backend_sends_no_anthropic_headers(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="LITELLM_KEY"
+    )
+    document = tomllib.loads(
+        GrokAdapter().config_toml(
+            task(tmp_path, model="m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+        )
+    )
+    assert "env_http_headers" not in document["model"]["m"]
+
+
+def test_grok_declares_reasoning_only_when_an_effort_is_requested(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="K"
+    )
+    adapter = GrokAdapter()
+    base = task(tmp_path, model="m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+    quiet = tomllib.loads(adapter.config_toml(base))["model"]["m"]
+    assert "supports_reasoning_effort" not in quiet
+    loud = tomllib.loads(adapter.config_toml(base.model_copy(update={"reasoning_effort": "high"})))[
+        "model"
+    ]["m"]
+    assert loud["supports_reasoning_effort"] is True
+
+
+def test_grok_success(tmp_path: Path) -> None:
+    result, runner = run(GrokAdapter(), tmp_path, "grok_success.json")
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    assert tokens.input_tokens.value == 2029
+    assert tokens.cached_input_tokens.value == 0
+    assert tokens.output_tokens.value == 20
+    assert tokens.reasoning_tokens.value == 0
+    assert tokens.total_tokens.value == 2049
+    assert "title" in (tokens.input_tokens.note or "")
+    assert not result.usage.cost.is_available
+    assert result.usage.turns.value == 2
+    assert result.reported_model.value == "mock-model"
+    assert result.raw["final_message"] == "Done."
+    assert result.raw["session_id"].startswith("01a24c37")
+    assert result.command[-1] == "<prompt>"
+    assert "Build the API" not in result.command
+    assert runner.calls[0]["workdir"] == "/workspace"
+    assert runner.calls[0]["timeout"] == 600
+
+
+def test_grok_counts_cache_buckets_as_input(tmp_path: Path) -> None:
+    document = {
+        "type": "result",
+        "subtype": "success",
+        "is_error": False,
+        "stopReason": "end_turn",
+        "result": "done",
+        "num_turns": 3,
+        "usage": {
+            "input_tokens": 100,
+            "cache_read_input_tokens": 40,
+            "cache_creation_input_tokens": 10,
+            "output_tokens": 7,
+            "reasoning_tokens": 2,
+            "total_tokens": 157,
+        },
+        "modelUsage": {"m": {"inputTokens": 100, "outputTokens": 7}},
+    }
+    result = GrokAdapter().run(task(tmp_path, model="m"), StubRunner(json.dumps(document)))
+    tokens = result.usage.tokens
+    assert tokens.input_tokens.value == 150
+    assert tokens.cached_input_tokens.value == 40
+    assert tokens.total_tokens.value == 157
+    assert result.usage.turns.value == 3
+
+
+def test_grok_reports_several_models_as_unavailable(tmp_path: Path) -> None:
+    document = {
+        "type": "result",
+        "subtype": "success",
+        "stopReason": "end_turn",
+        "usage": {"input_tokens": 1, "output_tokens": 1},
+        "modelUsage": {"a": {}, "b": {}},
+    }
+    result = GrokAdapter().run(task(tmp_path, model="m"), StubRunner(json.dumps(document)))
+    assert not result.reported_model.is_available
+    assert "a, b" in (result.reported_model.note or "")
+
+
+def test_grok_auth_error(tmp_path: Path) -> None:
+    result, _ = run(GrokAdapter(), tmp_path, "grok_auth_error.json", exit_code=1)
+    assert not result.succeeded
+    assert result.error and result.error.startswith("Internal error")
+    assert "401" in result.error
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+
+
+def test_grok_rate_limit(tmp_path: Path) -> None:
+    result, _ = run(GrokAdapter(), tmp_path, "grok_rate_limit.json", exit_code=1)
+    assert result.stopped_by_rate_limit
+    assert result.error and "Rate limit exceeded" in result.error
+    assert result.rate_limit_events[0].fatal
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_grok_fails_a_turn_the_model_did_not_finish(tmp_path: Path) -> None:
+    # The CLI exits 0 for a turn it cut off; stopReason is the only signal.
+    document = {
+        "type": "result",
+        "subtype": "success",
+        "stopReason": "max_tokens",
+        "usage": {"input_tokens": 10, "output_tokens": 1},
+    }
+    result = GrokAdapter().run(task(tmp_path, model="m"), StubRunner(json.dumps(document)))
+    assert not result.succeeded and result.reported_failure
+    assert result.error and "max_tokens" in result.error
+    # Usage was really reported, so it is kept.
+    assert result.usage.tokens.input_tokens.value == 10
+
+
+def test_grok_writes_and_removes_the_generated_config(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="LITELLM_KEY"
+    )
+    with_endpoint = task(tmp_path, model="m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+    adapter = GrokAdapter()
+    runner = StubRunner((SAMPLES / "grok_success.json").read_text())
+    result = adapter.run(with_endpoint, runner)
+    assert result.succeeded
+    write, agent, cleanup = runner.calls
+    # The config is written with a shell redirection from a variable scoped to
+    # that one command, so it never appears in argv or the agent's env.
+    assert write["command"][:2] == ["sh", "-c"]
+    assert "AICSBENCH_GROK_CONFIG" in write["env"]
+    assert "LITELLM_KEY" in write["env"]["AICSBENCH_GROK_CONFIG"]
+    assert agent["env"] == {"GROK_HOME": "/tmp/aicsbench-grok-t1"}
+    assert cleanup["command"] == ["rm", "-rf", "/tmp/aicsbench-grok-t1"]
+
+
+def test_grok_reports_a_config_write_failure(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="K"
+    )
+
+    class ReadOnlyRunner(StubRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+            if list(command)[:1] == ["sh"]:
+                self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+                return CommandResult(
+                    command=list(command),
+                    exit_code=1,
+                    stdout="",
+                    stderr="Read-only file system",
+                    duration_seconds=0.0,
+                )
+            return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+    runner = ReadOnlyRunner("")
+    result = GrokAdapter().run(
+        task(tmp_path, model="m", endpoint=endpoint, auth_mode=AuthMode.API_KEY), runner
+    )
+    assert not result.succeeded
+    assert result.exit_code is None
+    assert result.error and "could not write" in result.error
+    # The agent was never started.
+    assert len(runner.calls) == 1
+    # The recorded command still names the model and hides the prompt.
+    assert result.command == ["<grok>", "--model", "m", "<prompt>"]
+
+
+def test_grok_bounds_the_cli_retries(tmp_path: Path) -> None:
+    # The CLI retries a failed request 15 times with backoff by default, so a
+    # dead gateway would burn the whole trial and look like a timeout.
+    endpoint = EndpointConfig(
+        provider="litellm", base_url="https://gw.example.com/v1", api_key_env="K"
+    )
+    document = tomllib.loads(
+        GrokAdapter().config_toml(
+            task(tmp_path, model="m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+        )
+    )
+    assert document["models"]["max_retries"] == 1
