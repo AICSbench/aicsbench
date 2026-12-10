@@ -69,7 +69,7 @@ aicsbench dashboard --port 8765
 
 In results, the agent CLI is called the **harness** (`claude`, `codex`,
 `commandcode`, `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `pi`,
-`qwen`, `goose`);
+`qwen`, `goose`, `dsh`, `kimi`, `continue`, `aider`);
 `--by harness_version` compares the versions it reported, and `--by` takes up
 to three comma-separated dimensions.
 `--tasks` (alias `--matrix`) compares the same groups across several tasks: one

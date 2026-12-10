@@ -52,6 +52,7 @@ class AgentImageLayer(BaseModel):
         "Node.js at /opt/agent-node; anything else is an OS package name. git, curl and "
         "ca-certificates are always installed.",
     )
+    node_version: str | None = Field(default=None, description="Override the default Node.js pin.")
     env: dict[str, str] = Field(default_factory=dict)
     home_dir: str = Field(default="/home/agent", description="HOME for the non-root agent user.")
 

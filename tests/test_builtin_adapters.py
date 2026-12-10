@@ -128,18 +128,89 @@ def run(
 def test_builtins_are_registered() -> None:
     assert {
         "agy",
+        "aider",
         "amp",
         "claude",
         "codex",
         "commandcode",
+        "continue",
         "copilot",
         "cursor",
+        "dsh",
         "goose",
         "kilo",
+        "kimi",
         "opencode",
         "pi",
         "qwen",
     } <= set(default_registry.names())
+
+
+@pytest.mark.parametrize(
+    ("name", "protocol", "route"),
+    [
+        ("dsh", "gemini", "google-generative-ai"),
+        ("kimi", "responses", "openai_responses"),
+        ("continue", "chat", "provider: openai"),
+        ("aider", "chat", "openai/gateway-model"),
+    ],
+)
+def test_new_harness_gateway_route(tmp_path: Path, name: str, protocol: str, route: str) -> None:
+    adapter = default_registry.create(name)
+    endpoint = EndpointConfig.model_validate(
+        {
+            "provider": "gateway",
+            "base_url": "https://example.test/inference",
+            "api_key_env": "TEST_GATEWAY_KEY",
+            "wire_api": protocol,
+        }
+    )
+    runner = StubRunner("")
+    adapter.run(
+        task(tmp_path, auth_mode=AuthMode.API_KEY, model="gateway-model", endpoint=endpoint), runner
+    )
+    call = runner.calls[-1]
+    assert adapter.endpoint_auth(endpoint).env == ["TEST_GATEWAY_KEY"]
+    invocation = json.dumps([call["command"], call["env"]])
+    for value in (route, endpoint.base_url, "gateway-model", "TEST_GATEWAY_KEY"):
+        assert value in invocation
+
+
+def test_dsh_sums_step_usage_and_handles_failed_auth(tmp_path: Path) -> None:
+    adapter = default_registry.create("dsh")
+    t = task(tmp_path, auth_mode=AuthMode.API_KEY)
+    steps = [
+        '{"type":"status","phase":"step_end","usage":{"inputTokens":123,"outputTokens":17,"totalTokens":140}}',
+        '{"type":"status","phase":"step_end","usage":{"inputTokens":181,"outputTokens":23,"totalTokens":204}}',
+        '{"type":"final","reason":{"kind":"completed"}}',
+    ]
+    result = adapter.run(t, StubRunner("\n".join(steps)))
+    assert result.succeeded
+    assert result.usage.tokens.input_tokens.value == 304
+    assert result.usage.tokens.output_tokens.value == 40
+    failed = adapter.run(
+        t,
+        StubRunner(
+            '{"type":"status","phase":"step_end","usage":{"inputTokens":0,"outputTokens":0,"totalTokens":0}}\n'
+            '{"type":"final","reason":{"kind":"error","error":{"message":"401 bad API key"}}}',
+            exit_code=1,
+        ),
+    )
+    assert not failed.succeeded
+    assert failed.error == "401 bad API key"
+    assert failed.usage.tokens.input_tokens.value is None
+
+
+def test_aider_provider_error_fails_even_on_zero_exit(tmp_path: Path) -> None:
+    adapter = default_registry.create("aider")
+    result = adapter.run(
+        task(tmp_path, auth_mode=AuthMode.API_KEY),
+        StubRunner(
+            "litellm.BadRequestError: OpenAIException - probe rejected credentials\n",
+        ),
+    )
+    assert not result.succeeded
+    assert "probe rejected credentials" in (result.error or "")
 
 
 @pytest.mark.parametrize(

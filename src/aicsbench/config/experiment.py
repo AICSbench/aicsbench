@@ -49,9 +49,9 @@ class EndpointConfig(StrictModel):
     api_key_env: str = Field(
         description="Name of the host environment variable holding the gateway key.",
     )
-    wire_api: Literal["chat", "responses"] | None = Field(
+    wire_api: Literal["chat", "responses", "anthropic", "gemini"] | None = Field(
         default=None,
-        description="Codex only; ignored by the other adapters.",
+        description="Endpoint protocol for Codex, DeepSeek Harness, Kimi, Continue and Aider.",
     )
 
     @property
@@ -208,7 +208,12 @@ class AgentSelection(StrictModel):
         """
         if self.endpoint is None:
             return self
-        if self.agent in {"copilot", "goose", "pi", "qwen"} and not self.model:
+        if self.agent == "codex" and self.endpoint.wire_api in {"anthropic", "gemini"}:
+            raise ValueError("codex endpoint wire_api must be chat or responses")
+        if (
+            self.agent in {"aider", "continue", "copilot", "dsh", "goose", "kimi", "pi", "qwen"}
+            and not self.model
+        ):
             raise ValueError(
                 f"a {self.agent} selection with an endpoint needs an explicit model; "
                 "the harness has no default that would run through the gateway"
