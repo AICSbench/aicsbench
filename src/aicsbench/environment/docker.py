@@ -200,7 +200,7 @@ def agent_layer_dockerfile(
         f"RUN {_package_install_script(packages)}",
     ]
     if wants_node:
-        lines.append(f"RUN {_node_install_script(node_version)}")
+        lines.append(f"RUN {_node_install_script(layer.node_version or node_version)}")
         # Appended, not prepended: the stack's own runtime keeps priority for app commands.
         lines.append(f"ENV PATH=$PATH:{AGENT_NODE_DIR}/bin")
     lines.append(f"RUN {_user_script(uid)}")

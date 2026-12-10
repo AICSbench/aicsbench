@@ -38,11 +38,15 @@ _RUN_TITLE = TypeAdapter(RunTitle)
 
 _HARNESS_LABELS = {
     "agy": "Google Antigravity",
+    "aider": "Aider",
     "amp": "Amp",
     "claude": "Claude Code",
     "codex": "Codex",
     "commandcode": "Command Code",
+    "continue": "Continue CLI",
+    "dsh": "DeepSeek Harness",
     "goose": "Goose",
+    "kimi": "Kimi Code CLI",
     "opencode": "OpenCode",
     "pi": "Pi",
     "qwen": "Qwen Code",

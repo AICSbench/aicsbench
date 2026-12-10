@@ -14,6 +14,13 @@ from aicsbench.config.auth import AgentAuthConfig
 from aicsbench.config.task import Timeouts
 from aicsbench.models.enums import AuthMode, ToolingMode
 
+GATEWAY_WIRE_APIS = {
+    "aider": ("chat",),
+    "continue": ("chat",),
+    "dsh": ("chat", "responses", "anthropic", "gemini"),
+    "kimi": ("chat", "responses", "anthropic"),
+}
+
 
 def _plain_run_title(value: str) -> str:
     if not value.isprintable() or "<" in value or ">" in value:
@@ -49,9 +56,9 @@ class EndpointConfig(StrictModel):
     api_key_env: str = Field(
         description="Name of the host environment variable holding the gateway key.",
     )
-    wire_api: Literal["chat", "responses"] | None = Field(
+    wire_api: Literal["chat", "responses", "anthropic", "gemini"] | None = Field(
         default=None,
-        description="Codex only; ignored by the other adapters.",
+        description="Endpoint protocol for Codex, DeepSeek Harness, Kimi, Continue and Aider.",
     )
 
     @property
@@ -209,7 +216,16 @@ class AgentSelection(StrictModel):
         """
         if self.endpoint is None:
             return self
-        if self.agent in {"copilot", "goose", "grok", "pi", "qwen"} and not self.model:
+        if self.agent == "codex" and self.endpoint.wire_api in {"anthropic", "gemini"}:
+            raise ValueError("codex endpoint wire_api must be chat or responses")
+        supported_wires = GATEWAY_WIRE_APIS.get(self.agent)
+        if supported_wires and (self.endpoint.wire_api or "chat") not in supported_wires:
+            raise ValueError(f"{self.agent} endpoint wire_api must be one of {supported_wires}")
+        if (
+            self.agent
+            in {"aider", "continue", "copilot", "dsh", "goose", "grok", "kimi", "pi", "qwen"}
+            and not self.model
+        ):
             raise ValueError(
                 f"a {self.agent} selection with an endpoint needs an explicit model; "
                 "the harness has no default that would run through the gateway"

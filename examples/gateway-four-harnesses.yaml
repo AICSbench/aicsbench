@@ -1,0 +1,23 @@
+# Replace the URL and model ID with ones served by your gateway.
+# Set GATEWAY_API_KEY in the host environment before running the experiment.
+task: url-shortener-api
+stacks: [fastapi]
+trials: 1
+auth_mode: api_key
+agents:
+  - agent: dsh
+    model: gpt-4.1
+    endpoint: &gateway
+      provider: gateway
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: GATEWAY_API_KEY
+      wire_api: chat
+  - agent: kimi
+    model: gpt-4.1
+    endpoint: *gateway
+  - agent: continue
+    model: gpt-4.1
+    endpoint: *gateway
+  - agent: aider
+    model: gpt-4.1
+    endpoint: *gateway
