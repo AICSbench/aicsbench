@@ -28,6 +28,7 @@ from aicsbench.agents import (  # noqa: E402, F401
     agy,
     amp,
     claude_code,
+    cline,
     codex,
     commandcode,
     copilot,
@@ -35,7 +36,9 @@ from aicsbench.agents import (  # noqa: E402, F401
     gateway,
     goose,
     kilo,
+    mini_swe,
     opencode,
     pi,
     qwen,
+    vibe,
 )

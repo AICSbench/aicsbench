@@ -93,6 +93,56 @@ def rate_limit_events(messages: Iterable[str], *, failed: bool) -> list[RateLimi
     return events
 
 
+def run_cli(
+    adapter: CliAgentAdapter,
+    task: AgentTask,
+    runner: CommandRunner,
+    *,
+    extra_env: dict[str, str] | None = None,
+) -> AgentRunResult:
+    """Run ``adapter``'s command once and keep the raw output.
+
+    This is the shared half of :meth:`CliAgentAdapter.run` for adapters whose
+    terminal state and usage live in a file the CLI writes (an export or a
+    trajectory) instead of in stdout: the command runs, its stdout/stderr are
+    kept verbatim, and the result carries the exit status and any rate-limit
+    messages. The caller then folds in the result file.
+
+    ``extra_env`` is for variables the adapter must set itself (a per-trial
+    home, a profile path); the trial's own env and ``endpoint_env`` are merged
+    first, so an explicit value wins.
+    """
+    stdout_path = task.log_dir / "agent.stdout.log"
+    stderr_path = task.log_dir / "agent.stderr.log"
+    command = adapter.build_command(task)
+    env = {**task.env, **adapter.endpoint_env(task), **(extra_env or {})}
+    started = datetime.now(timezone.utc)
+    res = runner.run(
+        command,
+        timeout_seconds=task.timeout_seconds,
+        env=env or None,
+        workdir=task.workdir,
+        stdout_path=stdout_path,
+        stderr_path=stderr_path,
+    )
+    finished = datetime.now(timezone.utc)
+    stderr = _read(stderr_path, res.stderr)
+    errors = adapter.stderr_errors(stderr)
+    failed = res.timed_out or res.exit_code != 0
+    return AgentRunResult(
+        exit_code=res.exit_code,
+        timed_out=res.timed_out,
+        started_at=started,
+        finished_at=finished,
+        command=adapter.redact(command, task),
+        stdout_path=stdout_path,
+        stderr_path=stderr_path,
+        rate_limit_events=rate_limit_events(errors, failed=failed),
+        raw={"stderr_tail": errors},
+        error=None,
+    )
+
+
 class CliAgentAdapter(AgentAdapter):
     """Base for adapters whose agent is a CLI run once per trial."""
 
