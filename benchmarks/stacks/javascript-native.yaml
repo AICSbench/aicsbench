@@ -1,0 +1,36 @@
+id: javascript-native
+language: javascript
+language_version: "26.13.1"
+framework: javascript-native
+framework_version: "26.13.1"
+description: Native JavaScript on Node.js 26.13.1 with node:http and PostgreSQL.
+image: node:26.13.1-bookworm-slim
+environment_notes: |
+  - Native Node.js (JavaScript) without a web framework: use Node's built-in `node:http`
+    (along with standard built-ins such as `node:url` and `node:crypto`) for the HTTP
+    server, routing, validation, and JSON handling. Do not install or use any web
+    framework, HTTP router, or ORM (no Express, Fastify, Koa, Hono, NestJS, Prisma,
+    Sequelize, Knex, Drizzle, TypeORM, etc.).
+  - A starter `package.json` is initialized. You may install a minimal PostgreSQL driver
+    (such as `pg`) with `npm install` while you work.
+  - PostgreSQL 18.7 runs at `postgres:5432`. Use `DATABASE_URL` for the connection and
+    apply SQL schema migrations idempotently in `start.sh` before starting the server.
+setup_commands:
+  - [sh, -ec, "npm init -y >/dev/null"]
+env:
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+version_probes:
+  language: [sh, -lc, "node -p process.versions.node"]
+  framework: [sh, -lc, "node -e \"require('node:http'); console.log(process.versions.node)\""]
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources:
+  cpus: 2
+  memory: 4g

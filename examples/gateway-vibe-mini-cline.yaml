@@ -1,0 +1,70 @@
+# Mistral Vibe, mini-SWE-agent and Cline through one OpenAI/Anthropic-compatible
+# gateway.
+#
+# Each harness takes the wire protocol explicitly; it is never guessed from the
+# model name. Three protocols, three paths on the gateway:
+#   * chat       -> /chat/completions   (OpenAI Chat Completions)
+#   * responses  -> /responses          (OpenAI Responses)
+#   * messages   -> /messages           (Anthropic Messages)
+#
+# Vibe and mini append /v1 themselves on the messages wire, so their messages
+# endpoint uses the API root, for example:
+#
+#   options: { api_style: messages }          # or wire_api: messages
+#   endpoint:
+#     provider: commandcode
+#     base_url: https://gateway.example.invalid   # no trailing /v1
+#     api_key_env: COMMAND_CODE_API_KEY
+#
+# Cline's anthropic provider appends /messages to the base URL, so it keeps the
+# /v1-style base. Only Vibe's and mini's messages wire rejects a base URL
+# ending in /v1.
+#
+# The endpoint names the host environment variable that holds the key; the
+# config never contains the key's value.
+#
+#   export COMMAND_CODE_API_KEY=...
+#   aicsbench run --config examples/gateway-vibe-mini-cline.yaml --dry-run
+#   aicsbench run --config examples/gateway-vibe-mini-cline.yaml
+#
+# All three harnesses are API-key only in a trial, so this experiment runs with
+# auth_mode: api_key. Use the model ID your gateway expects; Vibe resolves
+# --model by the alias the adapter generates, so the ID must be the same one
+# the selection names.
+task: url-shortener-api
+agents:
+  - agent: vibe
+    model: deepseek-v4.1-flash
+    options:
+      api_style: chat                        # chat | responses | messages
+      max_turns: 200
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+  - agent: mini
+    model: deepseek-v4.1-flash
+    options:
+      wire_api: chat                         # chat | responses | messages
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+  - agent: cline
+    model: deepseek-v4.1-flash
+    options:
+      wire_api: chat                         # chat | responses | messages
+      max_consecutive_mistakes: 200         # Cline's --retries bound
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+stacks: [fastapi]
+trials: 1   # raise for a real experiment
+auth_mode: api_key
+tooling:
+  mode: standard
+randomize_order: true
+seed: 42
+labels:
+  purpose: gateway-vibe-mini-cline-smoke

@@ -1,0 +1,45 @@
+id: csharp-native
+language: csharp
+language_version: "12"
+framework: csharp-native
+framework_version: "8.0.15"
+description: Native C# 12 (.NET 8) without ASP.NET Core, using System.Net.HttpListener and PostgreSQL.
+image: mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim
+environment_notes: |
+  - Native C# 12 on .NET 8 without ASP.NET Core or any web framework: a console project
+    (`BenchmarkApp.csproj` using `Microsoft.NET.Sdk`, not `Microsoft.NET.Sdk.Web`) is
+    initialized; replace the placeholder `Program.cs`. Handle HTTP directly using
+    `System.Net.HttpListener` (with prefix `http://+:8000/` so requests for host `app` are
+    accepted) or `System.Net.Sockets.TcpListener` on `0.0.0.0:8000`, and use
+    `System.Text.Json` for JSON. Do not reference `Microsoft.AspNetCore.App` or install
+    any web framework, router, or ORM (no ASP.NET Core, Nancy, Carter, FastEndpoints,
+    Entity Framework Core, Dapper, etc.).
+  - Target `net8.0`; its default language version is C# 12. You may add the minimal
+    `Npgsql` package for PostgreSQL (`dotnet add package Npgsql`) and use parameterized
+    SQL directly.
+  - PostgreSQL 18.7 runs at `postgres:5432`. `DATABASE_URL` is a PostgreSQL URL, not an
+    Npgsql connection string; parse it into an `NpgsqlConnectionStringBuilder` and apply
+    SQL schema migrations idempotently before serving.
+  - Build or publish the application while you work so `start.sh` runs offline without
+    `dotnet restore`.
+setup_commands:
+  - [sh, -ec, "dotnet new console --name BenchmarkApp --output . --framework net8.0 --no-restore"]
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+version_probes:
+  language: [sh, -lc, "dotnet msbuild -nologo -getProperty:LangVersion"]
+  framework: [sh, -lc, "dotnet --list-runtimes | awk '$1 == \"Microsoft.NETCore.App\" {print $2}'"]
+  dotnet-sdk: [sh, -lc, "dotnet --version"]
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env:
+      POSTGRES_USER: bench
+      POSTGRES_PASSWORD: bench
+      POSTGRES_DB: bench
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources:
+  cpus: 2
+  memory: 4g
