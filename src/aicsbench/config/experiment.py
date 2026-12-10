@@ -201,14 +201,15 @@ class AgentSelection(StrictModel):
         the CLI selects another provider and bypasses the gateway. Copilot's
         BYOK mode also needs an explicit model; it takes a bare model ID. The
         other harnesses keep their own model forms (Codex and Claude Code take
-        the bare model ID even through a gateway). Pi, Qwen Code and Goose each
-        need an explicit model too: Pi cannot tell which provider offers an
-        ambiguous ID, Qwen Code has no default endpoint model, and Goose has no
-        default model at all.
+        the bare model ID even through a gateway). Pi, Qwen Code, Goose and
+        Grok Build each need an explicit model too: Pi cannot tell which
+        provider offers an ambiguous ID, Qwen Code has no default endpoint
+        model, Goose has no default model at all, and Grok Build selects a
+        custom model by the name of its generated ``[model.*]`` entry.
         """
         if self.endpoint is None:
             return self
-        if self.agent in {"copilot", "goose", "pi", "qwen"} and not self.model:
+        if self.agent in {"copilot", "goose", "grok", "pi", "qwen"} and not self.model:
             raise ValueError(
                 f"a {self.agent} selection with an endpoint needs an explicit model; "
                 "the harness has no default that would run through the gateway"
