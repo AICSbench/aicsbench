@@ -15,10 +15,12 @@ from typer.testing import CliRunner
 
 from aicsbench.agents import AgentRegistry, AgentTask
 from aicsbench.agents.claude_code import ClaudeCodeAdapter
+from aicsbench.agents.codebuddy import CodeBuddyAdapter
 from aicsbench.agents.codex import CodexAdapter
 from aicsbench.agents.copilot import CopilotAdapter
 from aicsbench.agents.goose import GooseAdapter
 from aicsbench.agents.grok import GrokAdapter
+from aicsbench.agents.junie import JunieAdapter
 from aicsbench.agents.kilo import KILO_CONFIG_CONTENT, KiloAdapter
 from aicsbench.agents.opencode import (
     OPENCODE_CONFIG_CONTENT,
@@ -27,6 +29,7 @@ from aicsbench.agents.opencode import (
 )
 from aicsbench.agents.pi import PiAdapter
 from aicsbench.agents.qwen import QwenCodeAdapter
+from aicsbench.agents.trae import TraeAgentAdapter
 from aicsbench.cli.app import app
 from aicsbench.comparison import compare_trials
 from aicsbench.config import AgentSelection, EndpointConfig, ExperimentConfig, SpecCatalog
@@ -341,7 +344,7 @@ def test_copilot_endpoint_selection_requires_a_model() -> None:
         AgentSelection.model_validate({"agent": "copilot", "endpoint": endpoint_payload()})
 
 
-@pytest.mark.parametrize("agent", ["grok", "pi", "qwen", "goose"])
+@pytest.mark.parametrize("agent", ["grok", "pi", "qwen", "goose", "junie", "trae", "codebuddy"])
 def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> None:
     with pytest.raises(ValueError, match=f"a {agent} selection with an endpoint"):
         AgentSelection.model_validate({"agent": agent, "endpoint": endpoint_payload()})
@@ -377,6 +380,9 @@ def test_endpoint_model_form_is_required_only_for_provider_model_harnesses() -> 
     assert AgentSelection.model_validate(selection("pi", "openai/gpt-6-luna"))
     assert AgentSelection.model_validate(selection("qwen", "gpt-6-luna"))
     assert AgentSelection.model_validate(selection("goose", "openai/gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("junie", "openai/gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("trae", "openai/gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("codebuddy", "gpt-6-luna"))
     assert AgentSelection.model_validate(selection("grok", "openai/gpt-6-luna"))
     assert AgentSelection.model_validate({"agent": "cursor", "model": "composer-2.5"})
 
@@ -787,6 +793,54 @@ def test_endpoint_key_value_never_leaks(
     joined = "\n".join(surfaces)
     for fragment in expected:
         assert fragment in joined
+    assert MARKER not in joined
+
+
+@pytest.mark.parametrize(
+    ("adapter_cls", "wire", "expected"),
+    [
+        # The generated profile names the key by variable, never by value.
+        (JunieAdapter, "chat", f"${{{KEY_ENV}}}"),
+        # The generated YAML names the variable the SDK reads, and holds a
+        # non-secret placeholder rather than a key.
+        (TraeAgentAdapter, "responses", "from-environment"),
+        # The generated models.json names the key by variable.
+        (CodeBuddyAdapter, "chat", f"${{{KEY_ENV}}}"),
+    ],
+)
+def test_new_harness_endpoint_key_value_never_leaks(
+    adapter_cls: type,
+    wire: str,
+    expected: str,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # These three select a client from the endpoint's wire format, so the
+    # shared fixture above cannot serve them.
+    monkeypatch.setenv(KEY_ENV, MARKER)
+    runner = RecordingRunner(stdout='{"type": "result"}')
+    endpoint = EndpointConfig(
+        provider="openrouter",
+        base_url="https://openrouter.ai/api/v1",
+        api_key_env=KEY_ENV,
+        wire_api=wire,  # type: ignore[arg-type]
+    )
+    task = AgentTask(
+        trial_id="t1",
+        prompt="Build the API",
+        workdir="/workspace",
+        log_dir=tmp_path,
+        timeout_seconds=600,
+        auth_mode=AuthMode.API_KEY,
+        model="openrouter/openai/gpt-6-luna",
+        endpoint=endpoint,
+    )
+    result = adapter_cls().run(task, runner)
+    surfaces = [json.dumps(call) for call in runner.calls]
+    surfaces += [p.read_text(errors="replace") for p in tmp_path.rglob("*") if p.is_file()]
+    surfaces.append(result.model_dump_json())
+    joined = "\n".join(surfaces)
+    assert expected in joined
     assert MARKER not in joined
 
 

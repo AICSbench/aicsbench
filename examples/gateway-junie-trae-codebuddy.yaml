@@ -1,0 +1,63 @@
+# Junie, Trae Agent and CodeBuddy CLI through custom model endpoints.
+#
+# Each harness has its own documented custom-model path:
+#   * Junie:     a generated custom model profile (--model custom:aicsbench).
+#   * Trae:      a generated YAML provider config (Responses, Anthropic or the
+#                OpenAI-compatible Chat Completions client).
+#   * CodeBuddy: a generated models.json entry.
+#
+# Every endpoint names the host environment variable that holds the key; the
+# config never contains the key's value. `wire_api` is required for these three
+# harnesses because each one selects a different client from it:
+#   chat -> Junie OpenAICompletion, Trae openrouter, CodeBuddy chat
+#   responses -> Junie OpenAIResponses, Trae openai, CodeBuddy openai-responses
+#   anthropic -> Junie Anthropic, Trae anthropic (CodeBuddy rejects it)
+#
+#   export COMMAND_CODE_API_KEY=...
+#   export CODEBUDDY_AUTH_TOKEN=...      # CodeBuddy needs a real session too
+#   aicsbench run --config examples/gateway-junie-trae-codebuddy.yaml --dry-run
+#   aicsbench run --config examples/gateway-junie-trae-codebuddy.yaml
+#
+# Replace the example base URL with your gateway's endpoint. Use the model ID
+# the gateway serves; the `<endpoint.provider>/` prefix is only a label.
+task: url-shortener-api
+agents:
+  - agent: junie
+    model: commandcode/deepseek-v4.1-flash
+    reasoning_effort: high              # must be a level the profile declares
+    options:
+      max_steps: 120                    # bounds Junie's own retry loop
+      time_limit_seconds: 1800          # JUNIE_TIME_LIMIT, when the build honours it
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+      wire_api: chat                    # chat | responses | anthropic
+  - agent: trae
+    model: commandcode/deepseek-v4.1-flash
+    options:
+      max_steps: 200
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+      wire_api: responses               # chat | responses | anthropic
+  - agent: codebuddy
+    model: commandcode/deepseek-v4.1-flash
+    reasoning_effort: high
+    options:
+      max_turns: 120
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+      wire_api: chat                    # chat | responses
+stacks: [fastapi]
+trials: 1   # raise for a real experiment
+auth_mode: api_key
+tooling:
+  mode: standard
+randomize_order: true
+seed: 42
+labels:
+  purpose: gateway-junie-trae-codebuddy-smoke

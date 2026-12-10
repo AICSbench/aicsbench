@@ -59,7 +59,8 @@ host when the trial container is created.
 
 Each adapter supplies these through `default_auth(mode)`. They were checked
 against each CLI's official documentation and its pinned version (2026-11-13;
-Amp on 2026-11-21, `agy` on 2026-11-22; Copilot, Kilo and Cursor on 2026-12-05).
+Amp on 2026-11-21, `agy` on 2026-11-22; Copilot, Kilo and Cursor on 2026-12-05;
+Pi, Qwen Code, Goose, Junie, Trae Agent and CodeBuddy on 2026-12-06).
 You can override any of them per agent in the experiment file.
 
 | Agent | Subscription | API key |
@@ -72,6 +73,9 @@ You can override any of them per agent in the experiment file.
 | Cursor CLI | **not supported** (the interactive `agent login` credential store is not documented for unattended containers) | env `CURSOR_API_KEY` (Cursor user API key) |
 | Google Antigravity (`agy`) | **not supported** (official headless auth needs an interactive sign-in plus a Linux keyring; the container file-token path is not read back) | env `GEMINI_API_KEY`; the image sets `modelProvider: gemini` in `~/.gemini/antigravity-cli/settings.json` |
 | Amp | **not supported** | env `AMP_API_KEY` (an access token from Amp Settings, or a service account's key) |
+| Junie | **not supported** (a fresh container cannot complete the interactive JetBrains login) | **requires an `endpoint`**: the generated profile's `apiKey: "${<api_key_env>}"` holds the gateway key by name. No Junie token is needed for a custom profile. |
+| Trae Agent | **not supported** (no login flow) | **requires an `endpoint`**: the key is renamed into the provider's own variable (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY` or `OPENROUTER_API_KEY`) |
+| CodeBuddy CLI | **not supported** (interactive Tencent sign-in) | **requires an `endpoint`** *and* a platform session: the endpoint's `api_key_env` supplies the gateway key, and `CODEBUDDY_AUTH_TOKEN` must hold a real Tencent session because the model layer rejects the anonymous session `CODEBUDDY_API_KEY` alone creates |
 | Mistral Vibe | **not supported** (a Mistral sign-in is interactive) | env `MISTRAL_API_KEY`; an endpoint run uses the endpoint's `api_key_env` |
 | mini-SWE-agent | **not supported** | env `OPENAI_API_KEY` (or `ANTHROPIC_API_KEY` for the Messages wire); an endpoint run renames the gateway key into it |
 | Cline CLI | **not supported** | env `CLINE_API_KEY` for Cline's own account provider (the CLI default); an OpenAI/Anthropic-keyed run needs an `endpoint` with an explicit `wire_api`, where the key is read from that provider's variable and never written to the generated profile |
@@ -116,6 +120,14 @@ Antigravity's `subscription` mode is rejected at preflight rather than falling
 back to API-key billing; see
 [agents.md](agents.md#google-antigravity-agy) for the container limitation.
 With `api_key`, preflight also fails when `GEMINI_API_KEY` is missing.
+
+Junie's, Trae's and CodeBuddy's endpoint mappings are described in
+[agents.md](agents.md#junie), [agents.md](agents.md#trae-agent) and
+[agents.md](agents.md#codebuddy-cli). Junie writes a custom model profile,
+Trae writes a YAML provider config, and CodeBuddy writes a `models.json` entry;
+each names the endpoint's `api_key_env` and never its value, and CodeBuddy
+never repoints `CODEBUDDY_BASE_URL`, which is the product gateway rather than a
+custom model provider.
 
 Codex, OpenCode and Kilo refresh their login tokens. With the default `copy`
 mode a refreshed token is thrown away with the container. If logins start

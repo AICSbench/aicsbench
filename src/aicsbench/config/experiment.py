@@ -58,7 +58,8 @@ class EndpointConfig(StrictModel):
     )
     wire_api: Literal["chat", "responses", "anthropic", "gemini"] | None = Field(
         default=None,
-        description="Endpoint protocol for Codex, DeepSeek Harness, Kimi, Continue and Aider.",
+        description="Endpoint protocol for Codex, DeepSeek Harness, Kimi, Continue, "
+        "Aider, Junie, Trae and CodeBuddy.",
     )
 
     @property
@@ -209,10 +210,8 @@ class AgentSelection(StrictModel):
         BYOK mode also needs an explicit model; it takes a bare model ID. The
         other harnesses keep their own model forms (Codex and Claude Code take
         the bare model ID even through a gateway). Pi, Qwen Code, Goose and
-        Grok Build each need an explicit model too: Pi cannot tell which
-        provider offers an ambiguous ID, Qwen Code has no default endpoint
-        model, Goose has no default model at all, and Grok Build selects a
-        custom model by the name of its generated ``[model.*]`` entry.
+        Grok Build also require an explicit model, as do Junie, Trae and
+        CodeBuddy, whose generated configurations name the model.
         """
         if self.endpoint is None:
             return self
@@ -223,7 +222,20 @@ class AgentSelection(StrictModel):
             raise ValueError(f"{self.agent} endpoint wire_api must be one of {supported_wires}")
         if (
             self.agent
-            in {"aider", "continue", "copilot", "dsh", "goose", "grok", "kimi", "pi", "qwen"}
+            in {
+                "aider",
+                "codebuddy",
+                "continue",
+                "copilot",
+                "dsh",
+                "goose",
+                "grok",
+                "junie",
+                "kimi",
+                "pi",
+                "qwen",
+                "trae",
+            }
             and not self.model
         ):
             raise ValueError(

@@ -6,12 +6,13 @@ trial, non-interactively, in the workspace. Flags and output formats below were
 checked against the official docs and against the pinned CLI itself (`--help`
 and its output) on 2026-11-13 (Amp on 2026-11-21, `agy` on 2026-11-22; GitHub
 Copilot CLI, Kilo CLI, Cursor CLI, Pi, Qwen Code and Goose on 2026-12-05;
-Grok Build, Mistral Vibe, mini-SWE-agent and Cline on 2026-12-06). Bumping a
-version means re-checking this page.
+Grok Build, Junie, Trae Agent, CodeBuddy, Mistral Vibe, mini-SWE-agent and Cline on
+2026-12-06). Bumping a version means re-checking this page.
 
 In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `grok`, `pi`, `qwen`,
-`goose`, `vibe`, `mini`, `cline`, `dsh`, `kimi`, `continue`, `aider`) is the
+`goose`, `vibe`, `mini`, `cline`, `dsh`, `kimi`, `continue`, `aider`, `junie`,
+`trae`, `codebuddy`) is the
 **harness**, and its pinned CLI version is the **harness version**.
 
 | | Claude Code | Codex CLI | OpenCode | Amp |
@@ -43,6 +44,16 @@ In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 | Reasoning effort | `--thinking off\|minimal\|low\|medium\|high\|xhigh\|max` | none (per-model provider config) | none |
 | Output | JSONL events | JSONL events | one JSON object (or JSONL with `stream-json`) |
 | Updates off | pinned npm install; `--offline`, `PI_OFFLINE=1` | pinned npm install | pinned tarball; no update call |
+
+| | Junie | Trae Agent | CodeBuddy CLI |
+| --- | --- | --- | --- |
+| Adapter name | `junie` | `trae` | `codebuddy` |
+| Pinned version | Junie CLI `4231.3` (pinned release archive) | `trae-agent@0.1.0` (pinned git commit) | `@tencent-ai/codebuddy-code@2.189.0` |
+| Command | `junie --model custom:aicsbench --output-format json --skip-update-check --model-location <dir> --task <prompt>` | `trae-cli run <prompt> --config-file <file> --trajectory-file <file> --working-dir <dir> --console-type simple` | `codebuddy -p <prompt> --output-format stream-json -y --permission-mode bypassPermissions` |
+| Model | `--model custom:<profile>` (a generated profile) | the generated YAML's `models.<name>.model` | `--model <id>` (the generated `models.json` entry) |
+| Reasoning effort | `--effort <level>` (must be declared by the profile) | none | `--effort <level>` |
+| Output | one JSON object | a trajectory JSON file | JSONL events with a terminal `result` |
+| Updates off | `--skip-update-check`, `JUNIE_SKIP_UPDATE_CHECK` | pinned git install | `DISABLE_AUTOUPDATER` |
 
 | | Grok Build |
 | --- | --- |
@@ -113,6 +124,15 @@ network with its services and can make outbound HTTPS requests.
 | Turns | assistant turns | `num_turns` | **unavailable**: the JSON output has token totals only | `num_turns` |
 | Model actually used | yes, from each assistant message | yes, from the `init` message | yes, from each assistant message's `inference.requestedModel` | yes, from `modelUsage` when exactly one model served the run |
 | Usage / rate limits | assistant `stopReason: error`, its `errorMessage`, stderr | CLI retry records plus the budget abort (HTTP 429) | assistant `error` blocks, `metadata.status`, stderr | the `error` object (HTTP status in its message), a non-`end_turn` `stopReason`, stderr |
+
+| Metric | Junie | Trae Agent | CodeBuddy CLI |
+| --- | --- | --- | --- |
+| Input / cached / output tokens | yes, per model role; the cache buckets are separate fields | yes, summed over model calls | yes, from the terminal `result` (session-cumulative) |
+| Reasoning tokens | no | no | no |
+| Cost | yes, `cost` per model role | **unavailable** | yes, `total_cost_usd` (credits are never written there) |
+| Turns | model calls (`calls`) | model calls (counted from the trajectory) | `num_turns` |
+| Model actually used | yes, when one model ran | yes, the trajectory's `model` | yes, when one model ran (`modelUsage`) |
+| Usage / rate limits | the CLI's `errors` text | stdout retry line plus the trajectory's step error | the terminal `result`'s `errors` |
 
 | Metric | Mistral Vibe | mini-SWE-agent | Cline CLI |
 | --- | --- | --- | --- |
@@ -433,6 +453,117 @@ assistant `error` block or `status: error` fails the run even when the CLI
 exits 0, and a failed run's zeroed totals are recorded as unavailable, not as
 zero usage.
 
+## Junie
+
+Select `junie` with an `endpoint` and an explicit model. The trial image
+installs Junie CLI **4231.3** from the pinned release archive and runs it
+headlessly with `--output-format json --skip-update-check`; a run prints one
+object with `sessionId`, `result`, `changes` and `llmUsage` (one entry per
+model role with `calls`, `cost`, `inputTokens`, `cacheInputTokens`,
+`cacheCreateTokens`, `outputTokens`).
+
+**Custom endpoint.** Junie has no default model that would run through a
+gateway, so an endpoint run always writes a custom model profile (the filename
+is the profile ID, selected with `--model custom:aicsbench`). `baseUrl` is the
+**complete** endpoint URL - Junie appends no path - and `apiType` selects the
+wire format, so the endpoint's `wire_api` is required: `chat` ->
+`OpenAICompletion`, `responses` -> `OpenAIResponses`, `anthropic` ->
+`Anthropic`. A base URL that already ends in the request path is used as-is.
+`apiKey: "${<api_key_env>}"` is Junie's own environment reference, so the
+profile carries the variable's name and never its value; the profile is
+written from a shell-scoped environment variable and removed after the run.
+Both `primaryModel` and `fasterModel` inherit the top-level profile, so helper
+calls reach the same gateway. `reasoning_effort` maps to `--effort` and is
+declared in the profile's `efforts`, which keeps a requested level from being
+rejected.
+
+A Junie API key or JetBrains login is **not** required for a custom profile:
+headless runs with only the gateway key reached the endpoint over all three
+wire formats. Auth mode is therefore API-key only. The CLI exits 0 for a
+failed run, so `errors` and a missing `result` fail the trial. `inputTokens`
+excludes the cached prompt tokens on the Chat Completions and Responses paths
+(a gateway that reported 780 input of which 260 cached was reported as 520 +
+260); the adapter adds the cache buckets back. The Anthropic path already
+counts cache reads inside `inputTokens`. Cost and call count come from
+`llmUsage`.
+
+**Rate limits can look like a timeout.** Against a 429 endpoint the pinned
+build retried for more than three minutes without writing to stdout. Bound it
+with the adapter's `max_steps` option (`--max-steps`) and, when the build
+honours it, `time_limit_seconds` (`JUNIE_TIME_LIMIT`); the trial's own timeout
+still applies. A limit the CLI does report lands in `errors`.
+
+## Trae Agent
+
+Select `trae` with an `endpoint` and an explicit model. The trial image
+installs `trae-agent@0.1.0` from the pinned commit into its own virtualenv
+(with `pydantic==2.11.7`, which the pinned `mcp` and `tree-sitter` versions
+need) and runs `trae-cli run ... --console-type simple`. The trajectory JSON
+it writes is the only machine-readable output; the adapter always sets
+`--trajectory-file`, because the default would write into the workspace under
+test. `success` is Trae's own verdict, so it is recorded as the reported
+outcome and does not replace the exit code.
+
+**Custom endpoint.** Trae has three provider clients and each maps a wire
+format: `openai` uses the **Responses API**, `anthropic` the Anthropic
+Messages SDK, and `openrouter` the OpenAI-compatible **Chat Completions**
+client (there is no separate bare-OpenAI chat client). The endpoint's
+`wire_api` is therefore required: `chat` -> `openrouter`, `responses` ->
+`openai`, `anthropic` -> `anthropic`. Each provider reads
+`<PROVIDER>_API_KEY` and `<PROVIDER>_BASE_URL` from the environment at run
+time, and the endpoint's key is renamed into that variable by name. The YAML
+does **not** interpolate `${VAR}` (a placeholder written that way was sent
+verbatim as the bearer token), so the generated config keeps a non-secret
+`from-environment` placeholder and the environment variable wins. The base URL
+is the SDK's base URL: a full request path is stripped back to it so the SDK
+never doubles `/v1`. `input_tokens` includes cache reads on the Responses and
+Anthropic paths; the Chat client leaves the cache fields at zero. Cost is
+unavailable. A 429 is logged on stdout and recorded only as `Connection
+error.` in the trajectory, while the CLI exits 0; the adapter reads both and
+reports a fatal limit.
+
+## CodeBuddy CLI
+
+Select `codebuddy` with an `endpoint` and an explicit model. The trial image
+installs `@tencent-ai/codebuddy-code@2.189.0` and runs it headlessly with
+`-p --output-format stream-json -y --permission-mode bypassPermissions`.
+`CODEBUDDY_DISABLE_BACKGROUND_TASKS`, `CODEBUDDY_CODE_DISABLE_AUTO_MEMORY`,
+`CODEBUDDY_DISABLE_CRON` and `CODEBUDDY_SKIP_BUILTIN_MARKETPLACE` keep a
+one-shot run free of background work, project memory, schedules and marketplace
+plugins.
+
+**Custom endpoint.** A custom model is a `models.json` entry (user or project
+scope), never `CODEBUDDY_BASE_URL`: that variable only retargets the product's
+own Chat protocol endpoint and does not adapt a vendor protocol. The adapter
+generates the entry with `url` as the **complete** request path for Chat and
+the base URL for `api: "openai-responses"`, and `apiKey:
+"${<api_key_env>}"` by name. `wire_api` `chat` and `responses` are supported;
+native Anthropic Messages is **not documented** for a custom model and is
+rejected rather than guessed.
+
+**Authentication limit (measured on the pinned build).** A `models.json` entry
+alone is not enough. The CLI refuses to start a headless run without a
+session; `CODEBUDDY_API_KEY` alone creates an anonymous session that the model
+layer then rejects with "Authentication required. Please use /login command to
+sign in to your account" before any request leaves the process, and a synthetic
+`CODEBUDDY_AUTH_TOKEN` is not refreshed, so the run waits on the platform and
+never reaches the gateway. A custom-model run therefore needs a real Tencent
+account/session (`codebuddy` login) or the product-gateway form
+(`CODEBUDDY_BASE_URL` with a gateway that speaks the product Chat protocol).
+The adapter passes `CODEBUDDY_AUTH_TOKEN` next to the endpoint key and never
+treats `CODEBUDDY_API_KEY` as a session. With the product-gateway form
+(`CODEBUDDY_API_KEY` + `CODEBUDDY_BASE_URL`) the pinned CLI ran a coding task
+end to end, but that is not a custom `models.json` provider and is not what
+this adapter configures.
+
+`result.usage` is **session-cumulative** and already includes cached input
+(a gateway that sent 780 input of which 260 cached was reported as 420 after
+the CLI's own title call), so the adapter reads that terminal snapshot once and
+never adds the per-stage `usage_update` records. `total_cost_usd` is USD and is
+never filled with credits. `num_turns` is the turn count; `modelUsage` names
+the model when exactly one ran. A failed run's zeroed totals are unavailable,
+not zero.
+
 ## DeepSeek Harness, Kimi Code, Continue and Aider
 
 These adapters run headlessly with `auth_mode: api_key`. Set an explicit
@@ -703,8 +834,8 @@ unavailable; `aggregateUsage` repeats `usage` and is never added on top.
   MCP servers), and Goose with `--no-profile` plus only the `developer` builtin;
   Vibe runs with its per-trial home and no MCP server configured, mini with a
   generated config that names no MCP server, and Cline with a generated profile
-  that configures only the model provider. None of the new adapters configures
-  an MCP server.
+  that configures only the model provider. Trae Agent's generated config
+  declares no `mcp_servers`, and Junie and CodeBuddy pass no MCP configuration.
 - Copilot's BYOK path runs in offline mode, which disables its web tools and
   GitHub MCP server. Direct Copilot runs use a GitHub token; the interactive
   `copilot login` store is not copied into a trial.
@@ -725,6 +856,17 @@ unavailable; `aggregateUsage` repeats `usage` and is never added on top.
 - Qwen Code's 120 s CLI budget: a rate limit is reported promptly, but a
   legitimate long coding run is also cut off at that point. Raise
   `options.wall_time_budget_seconds` before benchmarking longer tasks.
+- Junie's retry loop: a 429 is retried for minutes with no stdout, so a limit
+  can outlast a trial. Bound it with `options.max_steps` and
+  `options.time_limit_seconds`; a build that ignores `JUNIE_TIME_LIMIT` still
+  falls back to the trial timeout.
+- Trae Agent has no reasoning-effort flag and no subscription/login flow; it is
+  API-key only and its cost is unavailable.
+- CodeBuddy custom models need a real Tencent account/session. The gateway key
+  alone authenticates an anonymous session that the model layer rejects before
+  the configured endpoint is called, so a `models.json` custom model cannot run
+  in a fresh container without one. Native Anthropic Messages is not documented
+  for a custom model.
 - Grok Build's `messages` backend sends `Authorization: Bearer` beside the
   `x-api-key` header the adapter adds, and the pinned build's per-model
   `auth_scheme` does not change that. A gateway that rejects the extra Bearer
@@ -773,6 +915,41 @@ Pi an aborted response). That verifies the command line, endpoint mapping,
 parsing and metric normalisation. It does not replace a live `url-shortener-api`
 smoke trial on a real Command Code account with Docker: the image-layer builds
 and the full agent loop on the benchmark stacks were not run here.
+
+Junie 4231.3, Trae Agent 0.1.0 and CodeBuddy 2.189.0 were verified the same
+way on 2026-12-06, against a local mock gateway that speaks all three wire
+formats and logs every request:
+
+- **Junie**: installed the pinned release archive on the host and ran it through
+  the adapter with only the gateway key, on Chat Completions, Responses and
+  Anthropic Messages. Each run wrote `PROBE.txt` through its own `create`/`bash`
+  tool, exited 0, and reported 780 input / 260 cached / 120 output, matching
+  the gateway's per-request log exactly on the Chat and Responses paths; the
+  Anthropic path reported the same 780 without double counting. The gateway log
+  confirmed the `Bearer` key, the model ID and the tool schema on the first
+  request and on the turn after the tool result. A 429 endpoint was retried for
+  over three minutes without stdout (see the limitation above).
+- **Trae Agent**: installed the pinned commit into a virtualenv and ran it with
+  the provider's environment variables, on all three providers. Each run wrote
+  `PROBE.txt` and its trajectory reported 420 input / 140 cached / 60 output
+  over two calls, matching the gateway. A 429 endpoint produced `success:
+  false`, a `Connection error.` step and the retry helper's 429 line on stdout;
+  the adapter reports it as a fatal limit.
+- **CodeBuddy**: installed the pinned npm package and ran it with only
+  `CODEBUDDY_API_KEY` and a `models.json` entry. The CLI loaded the entry and
+  then failed with "Authentication required. Please use /login command to sign
+  in to your account" without any request reaching the gateway. The
+  product-gateway form (`CODEBUDDY_API_KEY` + `CODEBUDDY_BASE_URL`) did run the
+  coding task and reported 420 input / 140 cached / 60 output for two calls,
+  which is the usage shape the adapter parses, but it is not a custom model.
+  Custom-model support is therefore documented as blocked on a Tencent
+  session.
+
+What this does not cover: Docker image builds (no daemon in the development
+environment; the install recipes were checked by installing the same pinned
+packages on the host), a live gateway account, and the full agent loop on the
+benchmark stacks. CodeBuddy's custom-model path could not be exercised end to
+end without a Tencent account.
 
 **Mistral Vibe 3.2.1, mini-SWE-agent 2.4.6 and Cline 3.0.76** were installed on
 the host at those exact versions and run through their adapters against one

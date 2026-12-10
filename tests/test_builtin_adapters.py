@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 from typing import Any
 
@@ -18,16 +19,19 @@ from aicsbench.agents.agy import AgyAdapter
 from aicsbench.agents.amp import AmpAdapter
 from aicsbench.agents.claude_code import ClaudeCodeAdapter
 from aicsbench.agents.cli import CliAgentAdapter
+from aicsbench.agents.codebuddy import CodeBuddyAdapter
 from aicsbench.agents.codex import CodexAdapter
 from aicsbench.agents.commandcode import CommandCodeAdapter
 from aicsbench.agents.copilot import CopilotAdapter
 from aicsbench.agents.cursor import CursorAdapter
 from aicsbench.agents.goose import GooseAdapter, split_base_url
 from aicsbench.agents.grok import GrokAdapter
+from aicsbench.agents.junie import EFFORTS, JunieAdapter
 from aicsbench.agents.kilo import KiloAdapter
 from aicsbench.agents.opencode import OpenCodeAdapter
 from aicsbench.agents.pi import PI_MODELS_ENV, PiAdapter
 from aicsbench.agents.qwen import QwenCodeAdapter
+from aicsbench.agents.trae import _API_KEY_ENV, _BASE_URL_ENV, TraeAgentAdapter
 from aicsbench.config.experiment import EndpointConfig
 from aicsbench.environment.base import CommandResult
 from aicsbench.errors import ConfigurationError
@@ -45,6 +49,30 @@ class StubRunner:
 
     def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
         self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+        # Adapters that generate a config file write it with a shell redirect
+        # scoped to that one command; the real runner's `sh` would do the same.
+        if list(command)[:2] == ["sh", "-c"] and kw.get("env") and not kw.get("stdout_path"):
+            target = Path(command[4])
+            payload = next((v for k, v in kw["env"].items() if k.startswith("AICSBENCH_")), None)
+            if payload is not None:
+                # The script writes `$1/<file>` for a directory argument, or
+                # `$1` itself when the argument is the config path. A stale
+                # entry from an earlier test run is removed first.
+                if target.is_file():
+                    target.unlink()
+                elif target.is_dir():
+                    shutil.rmtree(target)
+                written = target if target.suffix in (".json", ".yaml") else target / "config.json"
+                written.parent.mkdir(parents=True, exist_ok=True)
+                written.write_text(payload)
+                # The canned exit code is the agent's, not the helper's.
+                return CommandResult(
+                    command=list(command),
+                    exit_code=0,
+                    stdout="",
+                    stderr="",
+                    duration_seconds=0.0,
+                )
         if kw.get("stdout_path"):
             kw["stdout_path"].write_text(self.stdout)
         if kw.get("stderr_path"):
@@ -1780,6 +1808,581 @@ def test_pi_endpoint_declares_reasoning_only_when_an_effort_is_requested(tmp_pat
     ]["bench"]["models"][0]
     assert loud["reasoning"] is True
     assert loud["thinkingLevelMap"]["high"] == "high"
+
+
+# -- Junie ---------------------------------------------------------------------
+
+
+def test_junie_is_api_key_only_and_needs_an_endpoint(tmp_path: Path) -> None:
+    adapter = JunieAdapter()
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["JUNIE_API_KEY"]
+    # Junie has no default model that would run through a gateway.
+    with pytest.raises(ConfigurationError, match="custom model endpoint"):
+        adapter.build_command(task(tmp_path, auth_mode=AuthMode.API_KEY))
+
+
+def test_junie_image_layer_pins_the_release_archive() -> None:
+    layer = JunieAdapter().image_layer()
+    assert layer.cli_version == "4231.3"
+    assert layer.requires == ["unzip"]
+    install = "\n".join(layer.install_commands)
+    assert (
+        "https://github.com/JetBrains/junie/releases/download/4231.3/"
+        "junie-release-4231.3-linux-$arch.zip"
+    ) in install
+    assert "unzip -q /tmp/junie.zip -d /opt/junie" in install
+    assert 'exec /opt/junie/junie "$@"' in install
+    assert layer.env["JUNIE_SKIP_UPDATE_CHECK"] == "true"
+
+
+def test_junie_command_and_generated_profile(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+        wire_api="chat",
+    )
+    adapter = JunieAdapter()
+    subject = task(
+        tmp_path,
+        model="commandcode/deepseek-v4.1-flash",
+        reasoning_effort="high",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    cmd = adapter.build_command(subject)
+    assert cmd[:2] == ["junie", "--model"]
+    assert cmd[cmd.index("--model") + 1] == "custom:aicsbench"
+    assert cmd[cmd.index("--output-format") + 1] == "json"
+    assert "--skip-update-check" in cmd
+    assert cmd[cmd.index("--model-location") + 1] == "/tmp/aicsbench-junie-t1"
+    assert cmd[cmd.index("--effort") + 1] == "high"
+    assert cmd[-2:] == ["--task", "Build the API"]
+    profile = adapter.model_profile(subject)
+    # baseUrl is the complete request URL: Junie appends no path.
+    assert profile["baseUrl"] == "https://gateway.example.com/v1/chat/completions"
+    assert profile["apiType"] == "OpenAICompletion"
+    # The key is a variable reference, never a value.
+    assert profile["apiKey"] == "${COMMAND_CODE_API_KEY}"
+    assert profile["id"] == "deepseek-v4.1-flash"
+    assert profile["efforts"] == list(EFFORTS) and profile["defaultEffort"] == "high"
+    # The key's variable name reaches the container, never its value.
+    assert adapter.endpoint_auth(endpoint).env == ["COMMAND_CODE_API_KEY"]
+
+
+@pytest.mark.parametrize(
+    ("wire", "url", "api_type", "path"),
+    [
+        ("chat", "https://gw.example.com/v1", "OpenAICompletion", "chat/completions"),
+        ("responses", "https://gw.example.com/v1", "OpenAIResponses", "responses"),
+        ("anthropic", "https://gw.example.com/v1", "Anthropic", "messages"),
+        ("chat", "https://gw.example.com/v1/chat/completions", "OpenAICompletion", None),
+    ],
+)
+def test_junie_wire_formats_and_full_urls(
+    tmp_path: Path, wire: str, url: str, api_type: str, path: str | None
+) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url=url,
+        api_key_env="K",
+        wire_api=wire,  # type: ignore[arg-type]
+    )
+    adapter = JunieAdapter()
+    subject = task(tmp_path, model="commandcode/m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+    profile = adapter.model_profile(subject)
+    assert profile["apiType"] == api_type
+    expected = f"{url}/{path}" if path else url
+    assert profile["baseUrl"] == expected
+    # A full path is never doubled, and no other path is appended twice.
+    assert profile["baseUrl"].count("/chat/completions") <= 1
+
+
+def test_junie_needs_a_wire_format_and_a_model(tmp_path: Path) -> None:
+    adapter = JunieAdapter()
+    no_wire = EndpointConfig(provider="gw", base_url="https://gw.example.com/v1", api_key_env="K")
+    with pytest.raises(ConfigurationError, match="wire_api"):
+        adapter.build_command(
+            task(tmp_path, model="gw/m", endpoint=no_wire, auth_mode=AuthMode.API_KEY)
+        )
+    chat = no_wire.model_copy(update={"wire_api": "chat"})
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        adapter.build_command(task(tmp_path, endpoint=chat, auth_mode=AuthMode.API_KEY))
+
+
+def test_junie_success(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+        wire_api="chat",
+    )
+    result, runner = run(
+        JunieAdapter(),
+        tmp_path,
+        "junie_success.json",
+        model="commandcode/deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # The gateway sent 780 input of which 260 cached; Junie reports the fresh
+    # 520 and the 260 cache hits separately, so the adapter adds them back.
+    assert tokens.input_tokens.value == 780
+    assert tokens.cached_input_tokens.value == 260
+    assert tokens.output_tokens.value == 120
+    assert tokens.total_tokens.value == 900
+    assert result.usage.turns.value == 5
+    assert result.usage.cost.value == 0.0
+    assert result.reported_model.value == "deepseek-v4.1-flash"
+    assert result.raw["result"].startswith("Created PROBE.txt.")
+    # The profile was written to a shell-scoped env var, then removed.
+    write = runner.calls[0]
+    assert write["env"]["AICSBENCH_JUNIE_PROFILE_JSON"].startswith("{")
+    assert runner.calls[-1]["command"][:2] == ["rm", "-rf"]
+    assert "<prompt>" in result.command and "Build the API" not in " ".join(result.command)
+
+
+def test_junie_anthropic_input_is_not_double_counted(tmp_path: Path) -> None:
+    # The Anthropic wire format already counts cache reads inside input.
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+        wire_api="anthropic",
+    )
+    stdout = json.dumps(
+        {
+            "sessionId": "s",
+            "result": "Done.",
+            "changes": [],
+            "llmUsage": [
+                {
+                    "model": "claude-sonnet-5-5",
+                    "calls": 2,
+                    "cost": 0.0,
+                    "inputTokens": 780,
+                    "cacheInputTokens": 260,
+                    "cacheCreateTokens": 0,
+                    "outputTokens": 120,
+                }
+            ],
+        }
+    )
+    result = JunieAdapter().run(
+        task(
+            tmp_path,
+            model="commandcode/claude-sonnet-5-5",
+            endpoint=endpoint,
+            auth_mode=AuthMode.API_KEY,
+        ),
+        StubRunner(stdout),
+    )
+    assert result.usage.tokens.input_tokens.value == 780
+    assert result.usage.tokens.cached_input_tokens.value == 260
+
+
+def test_junie_rate_limit_is_reported_and_zero_usage_stays_unavailable(
+    tmp_path: Path,
+) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+        wire_api="chat",
+    )
+    result, _ = run(
+        JunieAdapter(),
+        tmp_path,
+        "junie_rate_limit.json",
+        exit_code=1,
+        model="commandcode/deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert not result.succeeded and result.reported_failure
+    assert result.stopped_by_rate_limit
+    assert "429" in result.rate_limit_events[0].message
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+    assert not result.reported_model.is_available
+
+
+def test_junie_exit_zero_without_a_result_fails_the_run(tmp_path: Path) -> None:
+    # The observed builds exit 0 for a failed run; only `errors` and the
+    # missing `result` mark it.
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+        wire_api="chat",
+    )
+    result = JunieAdapter().run(
+        task(
+            tmp_path,
+            model="commandcode/m",
+            endpoint=endpoint,
+            auth_mode=AuthMode.API_KEY,
+        ),
+        StubRunner(""),
+    )
+    assert not result.succeeded and result.reported_failure
+    assert result.error == "junie did not report a result"
+
+
+def test_junie_time_limit_and_max_steps_are_options(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+        wire_api="chat",
+    )
+    adapter = JunieAdapter({"max_steps": 12, "time_limit_seconds": 900})
+    subject = task(tmp_path, model="commandcode/m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+    assert adapter.build_command(subject)[-4:-2] == ["--max-steps", "12"]
+    assert adapter.endpoint_env(subject) == {"JUNIE_TIME_LIMIT": "900"}
+    with pytest.raises(ValueError, match="positive integer"):
+        JunieAdapter({"max_steps": 0}).validate_options({"max_steps": 0})
+    with pytest.raises(ValueError, match="unknown junie options"):
+        JunieAdapter().validate_options({"nope": 1})
+
+
+# -- Trae Agent ----------------------------------------------------------------
+
+
+def test_trae_is_api_key_only_and_needs_an_endpoint(tmp_path: Path) -> None:
+    adapter = TraeAgentAdapter()
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
+    with pytest.raises(ConfigurationError, match="custom model endpoint"):
+        adapter.build_command(task(tmp_path, auth_mode=AuthMode.API_KEY))
+
+
+def test_trae_image_layer_pins_the_commit() -> None:
+    layer = TraeAgentAdapter().image_layer()
+    # Upstream publishes no tags: the pin is a commit SHA.
+    assert layer.cli_version == "e839e559ac61bdd0e057c375dd1dee391fee797d"
+    install = "\n".join(layer.install_commands)
+    assert (
+        "trae-agent @ git+https://github.com/bytedance/trae-agent.git"
+        "@e839e559ac61bdd0e057c375dd1dee391fee797d"
+    ) in install
+    assert layer.requires == ["git"]
+    # The pinned tree-sitter-languages has no 3.13 wheel and the import path
+    # needs docker and pexpect.
+    assert "uv venv --python 3.12 /opt/trae" in install
+    assert "pydantic==2.11.7" in install
+    assert "docker>=7.1.0" in install and "pexpect>=4.9.0" in install
+
+
+@pytest.mark.parametrize(
+    ("wire", "provider", "sdk_path"),
+    [
+        ("chat", "openrouter", "/chat/completions"),
+        ("responses", "openai", "/responses"),
+        ("anthropic", "anthropic", "/v1/messages"),
+    ],
+)
+def test_trae_wire_format_selects_the_provider(
+    tmp_path: Path, wire: str, provider: str, sdk_path: str
+) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url=f"https://gateway.example.com/v1{sdk_path}",
+        api_key_env="COMMAND_CODE_API_KEY",
+        wire_api=wire,  # type: ignore[arg-type]
+    )
+    adapter = TraeAgentAdapter()
+    subject = task(
+        tmp_path, model="commandcode/team/model-v1", endpoint=endpoint, auth_mode=AuthMode.API_KEY
+    )
+    cmd = adapter.build_command(subject)
+    assert cmd[:2] == ["trae-cli", "run"]
+    assert cmd[cmd.index("--config-file") + 1] == "/tmp/aicsbench-trae-t1.yaml"
+    assert cmd[cmd.index("--trajectory-file") + 1] == "/tmp/aicsbench-trae-t1-trajectory.json"
+    assert cmd[cmd.index("--working-dir") + 1] == "/workspace"
+    document = adapter.config_document(subject)
+    assert document["model_providers"] == {
+        provider: {"api_key": "from-environment", "provider": provider}
+    }
+    # The model ID keeps its own slashes; only the endpoint label is stripped.
+    assert document["models"]["bench"]["model"] == "team/model-v1"
+    assert document["agents"]["trae_agent"]["tools"] == [
+        "bash",
+        "str_replace_based_edit_tool",
+        "task_done",
+    ]
+    # The SDK base URL drops the path the provider appends itself.
+    assert adapter.endpoint_env(subject) == {
+        _BASE_URL_ENV[provider]: "https://gateway.example.com/v1"
+    }
+    # The key's variable name is the provider's own; its value never appears.
+    assert adapter.endpoint_auth(endpoint).env_from == {
+        _API_KEY_ENV[provider]: "COMMAND_CODE_API_KEY"
+    }
+
+
+def test_trae_success(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+        wire_api="responses",
+    )
+
+    class TrajectoryRunner(StubRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> Any:
+            if list(command)[:2] == ["cat", "/tmp/aicsbench-trae-t1-trajectory.json"]:
+                self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+                return CommandResult(
+                    command=list(command),
+                    exit_code=0,
+                    stdout=(SAMPLES / "trae_success.json").read_text(),
+                    stderr="",
+                    duration_seconds=0.0,
+                )
+            return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+    result = TraeAgentAdapter().run(
+        task(
+            tmp_path,
+            model="commandcode/deepseek-v4.1-flash",
+            endpoint=endpoint,
+            auth_mode=AuthMode.API_KEY,
+        ),
+        TrajectoryRunner(""),
+    )
+    assert result.succeeded and not result.reported_failure
+    tokens = result.usage.tokens
+    # Two calls: 120+300 input (40+100 cached), 20+40 output.
+    assert tokens.input_tokens.value == 420
+    assert tokens.cached_input_tokens.value == 140
+    assert tokens.output_tokens.value == 60
+    assert tokens.total_tokens.value == 480
+    assert result.usage.turns.value == 2
+    assert not result.usage.cost.is_available
+    assert result.reported_model.value == "deepseek-v4.1-flash"
+
+
+def test_trae_rate_limit_comes_from_stdout_and_fails_the_run(tmp_path: Path) -> None:
+    # Trae's retry helper logs the 429 on stdout and the CLI exits 0; the
+    # trajectory only records `success: false` and `Connection error.`.
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+        wire_api="responses",
+    )
+
+    class TrajectoryRunner(StubRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> Any:
+            if list(command)[:2] == ["cat", "/tmp/aicsbench-trae-t1-trajectory.json"]:
+                self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+                return CommandResult(
+                    command=list(command),
+                    exit_code=0,
+                    stdout=(SAMPLES / "trae_rate_limit.json").read_text(),
+                    stderr="",
+                    duration_seconds=0.0,
+                )
+            return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+    result = TraeAgentAdapter().run(
+        task(
+            tmp_path,
+            model="commandcode/m",
+            endpoint=endpoint,
+            auth_mode=AuthMode.API_KEY,
+        ),
+        TrajectoryRunner((SAMPLES / "trae_rate_limit.stdout.txt").read_text()),
+    )
+    assert not result.succeeded and result.reported_failure
+    assert result.stopped_by_rate_limit
+    assert "429" in result.rate_limit_events[0].message
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_trae_without_a_trajectory_fails_the_run(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+        wire_api="responses",
+    )
+    result = TraeAgentAdapter().run(
+        task(
+            tmp_path,
+            model="commandcode/m",
+            endpoint=endpoint,
+            auth_mode=AuthMode.API_KEY,
+        ),
+        StubRunner(""),
+    )
+    assert not result.succeeded
+    assert result.raw["errors"] == ["trae did not write a trajectory"]
+
+
+# -- CodeBuddy -----------------------------------------------------------------
+
+
+def test_codebuddy_is_api_key_only_and_needs_an_endpoint(tmp_path: Path) -> None:
+    adapter = CodeBuddyAdapter()
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
+    with pytest.raises(ConfigurationError, match="custom model endpoint"):
+        adapter.build_command(task(tmp_path, auth_mode=AuthMode.API_KEY))
+
+
+def test_codebuddy_image_layer_pins_the_npm_package() -> None:
+    layer = CodeBuddyAdapter().image_layer()
+    assert layer.cli_version == "2.189.0"
+    assert "npm install -g --no-audit --no-fund @tencent-ai/codebuddy-code@2.189.0" in (
+        "\n".join(layer.install_commands)
+    )
+    assert layer.env["CODEBUDDY_DISABLE_BACKGROUND_TASKS"] == "1"
+
+
+def test_codebuddy_command_and_generated_models_json(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="COMMAND_CODE_API_KEY",
+    )
+    adapter = CodeBuddyAdapter()
+    subject = task(
+        tmp_path,
+        model="commandcode/deepseek-v4.1-flash",
+        reasoning_effort="high",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    cmd = adapter.build_command(subject)
+    assert cmd[:2] == ["codebuddy", "-p"]
+    assert cmd[2] == "Build the API"
+    assert cmd[cmd.index("--output-format") + 1] == "stream-json"
+    assert cmd[cmd.index("--model") + 1] == "deepseek-v4.1-flash"
+    assert "-y" in cmd
+    assert cmd[cmd.index("--permission-mode") + 1] == "bypassPermissions"
+    assert cmd[cmd.index("--effort") + 1] == "high"
+    entry = adapter.models_config(subject)["models"][0]
+    # Chat needs the complete request path, and the key is a variable name.
+    assert entry["url"] == "https://gateway.example.com/v1/chat/completions"
+    assert entry["apiKey"] == "${COMMAND_CODE_API_KEY}"
+    assert entry["supportsToolCall"] is True and entry["supportsReasoning"] is True
+    # CODEBUDDY_BASE_URL is the product gateway, not a custom model provider.
+    assert "CODEBUDDY_BASE_URL" not in adapter.endpoint_env(subject)
+    # A custom model still needs the platform session next to the gateway key.
+    assert adapter.endpoint_auth(endpoint).env == [
+        "COMMAND_CODE_API_KEY",
+        "CODEBUDDY_AUTH_TOKEN",
+    ]
+
+
+def test_codebuddy_responses_entry_takes_a_base_url(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1/responses",
+        api_key_env="K",
+        wire_api="responses",
+    )
+    adapter = CodeBuddyAdapter()
+    entry = adapter.models_config(
+        task(tmp_path, model="commandcode/m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+    )["models"][0]
+    assert entry["api"] == "openai-responses"
+    assert entry["url"] == "https://gateway.example.com/v1"
+
+
+def test_codebuddy_rejects_an_undocumented_anthropic_wire(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+        wire_api="anthropic",
+    )
+    with pytest.raises(ConfigurationError, match="Anthropic"):
+        CodeBuddyAdapter().models_config(
+            task(tmp_path, model="commandcode/m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
+        )
+
+
+def test_codebuddy_success_usage_is_the_session_cumulative_snapshot(
+    tmp_path: Path,
+) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+    )
+    result, runner = run(
+        CodeBuddyAdapter(),
+        tmp_path,
+        "codebuddy_success.jsonl",
+        model="commandcode/deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # result.usage is cumulative: 420 input (140 cached) and 60 output.
+    assert tokens.input_tokens.value == 420
+    assert tokens.cached_input_tokens.value == 140
+    assert tokens.output_tokens.value == 60
+    assert tokens.total_tokens.value == 480
+    assert result.usage.turns.value == 4
+    assert result.usage.cost.value == 0.0
+    assert result.reported_model.value == "deepseek-v4.1-flash"
+    assert result.raw["final_message"] == "Wrote PROBE.txt."
+    # The generated models.json is written from a shell-scoped env var.
+    assert runner.calls[0]["env"]["AICSBENCH_CODEBUDDY_MODELS_JSON"].startswith("{")
+
+
+def test_codebuddy_rate_limit_fails_the_run(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+    )
+    result, _ = run(
+        CodeBuddyAdapter(),
+        tmp_path,
+        "codebuddy_rate_limit.jsonl",
+        model="commandcode/m",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert not result.succeeded and result.reported_failure
+    assert result.stopped_by_rate_limit
+    assert "429" in result.rate_limit_events[0].message
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_codebuddy_authentication_error_is_not_a_rate_limit(tmp_path: Path) -> None:
+    # The pinned build refuses a custom model without a platform session and
+    # reports it as an error; it is a failure, not a limit.
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env="K",
+    )
+    result, _ = run(
+        CodeBuddyAdapter(),
+        tmp_path,
+        "codebuddy_auth_required.jsonl",
+        model="commandcode/m",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert not result.succeeded and result.reported_failure
+    assert not result.rate_limit_events
+    assert "Authentication required" in result.raw["errors"][0]
 
 
 # -- Grok Build ---------------------------------------------------------------------
