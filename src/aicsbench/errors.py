@@ -37,6 +37,14 @@ class PlanningError(BenchmarkError):
     """An experiment configuration cannot be expanded into a valid plan."""
 
 
+class CompatibilityError(BenchmarkError):
+    """The compatibility route catalog is internally inconsistent.
+
+    Every problem is collected into one message so a catalog edit can fix them
+    in a single pass instead of discovering them one validation at a time.
+    """
+
+
 class StackSelectionError(ConfigurationError):
     """A stack entry selects a framework version the stack cannot take (a usage error)."""
 

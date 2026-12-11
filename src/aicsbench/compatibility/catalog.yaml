@@ -1,0 +1,1281 @@
+# Compatibility route catalog. Data for docs/compatibility.md; regenerate the
+# page with `python scripts/gen_compatibility_docs.py`.
+#
+# A route is harness x provider-or-gateway x route type x protocol x auth mode.
+# Statuses: smoke_passed (a real headless trial passed the acceptance checks),
+# config_supported (adapter + docs support it, no qualifying trial),
+# smoke_failed (a trial ran and failed), blocked (a prerequisite prevented the
+# trial), unsupported (the adapter rejects or cannot express the route).
+# Rules: omit unknown combinations; never infer one protocol or auth mode from
+# another; keep the tested model and CLI version in the evidence; a newer
+# failure must not hide behind an older pass. Trials link public PR evidence
+# comments only (see CONTRIBUTING.md#smoke-test-evidence).
+#
+# provider: null means provider-independent - any compatible gateway, or a
+# rejection that happens before a provider is chosen. protocol: null is only
+# for a route the adapter rejects before a protocol is expressible.
+entries:
+  # --- agy (Google Antigravity) --------------------------------------------
+  - harness: agy
+    provider: google-ai-studio
+    route: direct
+    protocol: gemini
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 859f2f332ad47a3cc0c1827aaf3a23f38e2a05af
+        cli_version: "1.5.14"
+        date: 2026-11-26
+        model: gemini-3.8-flash-medium
+        task: url-shortener-api
+        stack: fastapi-latest
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/50#issuecomment-7189414177
+        run_id: 20261126T101231Z-faabce
+        environment: Docker on Linux ARM64
+        note: >-
+          Agent returned SUCCESS with workspace changes captured; 5m 51s agent
+          time, no rate-limit events. Covers API-key auth only, not
+          subscription auth or other models/stacks.
+      - commit: 859f2f332ad47a3cc0c1827aaf3a23f38e2a05af
+        cli_version: "1.5.14"
+        date: 2026-11-22
+        model: gemini-3.8-flash-medium
+        task: url-shortener-api
+        stack: fastapi-latest
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: "0/16 acceptance checks; trial status rate_limited"
+        passed: false
+        failure: rate-limit
+        url: https://github.com/AICSbench/aicsbench/pull/50#issuecomment-7082273719
+        run_id: 20261122T155303Z-86344c
+        environment: Docker on Linux ARM64
+        note: >-
+          Five rate-limit events ended the trial after 18m 17s with no
+          workspace edits; it confirms the authenticated CLI path and
+          rate-limit recording only.
+
+  - harness: agy
+    provider: google-ai-studio
+    route: direct
+    protocol: gemini
+    auth: subscription
+    status: unsupported
+    note: >-
+      The adapter rejects subscription auth at preflight and never falls back
+      to API-key billing: the pinned CLI has no supported headless credential
+      path in a fresh container (its file-based token store is not read back,
+      upstream issue #479, and a container-local keyring transplant is not
+      accepted). Revisit if Google publishes a supported headless OAuth flow.
+    references:
+      - docs/agents.md#google-antigravity-agy
+
+  # --- aider ---------------------------------------------------------------
+  - harness: aider
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 678e91b229a6b7b6f8ef369f26938bceee5c9c8a
+        cli_version: "0.86.2"
+        date: 2026-12-10
+        model: meta/muse-ember-1.1:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585995586
+        run_id: 20261210T121509Z-fd8e54
+        environment: Docker on Linux x86_64
+      - commit: d68deae0922e5ae5f15a13ffe5111598e8d796c8
+        cli_version: "0.86.2"
+        date: 2026-12-10
+        model: Command Code Flint 1.1 Free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: "failed with 0/16 acceptance tests after a 20-second agent run"
+        passed: false
+        failure: task-acceptance
+        url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7582606006
+        run_id: 20261210T095349Z-fe6c5c
+        environment: Docker on Linux x86_64
+        note: Review-fix retest; no .aider* history file appeared in the trial workspace.
+      - commit: 60abbb49327f7fde6e4cae3b2011389bad6253ff
+        cli_version: "0.86.2"
+        date: 2026-12-10
+        model: Command Code Flint 1.1 Free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: no clean acceptance result
+        passed: false
+        url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585430000
+        run_id: 20261210T093047Z-f3738d
+        environment: Docker on Linux x86_64
+        note: Cause not established; the later Muse Ember run on the same route passed.
+
+  - harness: aider
+    provider: openai
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: config_supported
+    note: >-
+      Direct API-key runs read OPENAI_API_KEY; direct provider runs have not
+      been smoke tested against live endpoints.
+    references:
+      - docs/agents.md#deepseek-harness-kimi-code-continue-and-aider
+
+  # --- amp -----------------------------------------------------------------
+  - harness: amp
+    provider: amp
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: smoke_passed
+    note: >-
+      Amp routes the requested provider/model through its own service, so the
+      route's provider is Amp itself and the model owner appears in the model
+      ID.
+    trials:
+      - commit: 77de3ab
+        cli_version: 0.0.1795276835-g0feb0c
+        date: 2026-11-22
+        model: openai/gpt-6-luna
+        task: url-shortener-api
+        stack: FastAPI Latest 0.162.6
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/44#issuecomment-7081158957
+        run_id: 20261122T150907Z-21be35
+        environment: Docker on Linux ARM64
+        note: >-
+          Trial t-ad2c3205af80: 3m 05s total, 9 files changed, 695,751 input
+          and 5,626 output tokens. One end-to-end smoke test, not a pass-rate
+          claim.
+
+  - harness: amp
+    provider: amp
+    route: direct
+    protocol: provider_managed
+    auth: subscription
+    status: unsupported
+    note: >-
+      `amp login` produces a short-lived session token that cannot be
+      refreshed from an environment variable; there is no subscription or
+      login-file mode.
+    references:
+      - docs/agents.md#amp
+
+  # --- claude --------------------------------------------------------------
+  - harness: claude
+    provider: commandcode
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 7c394c3cc6dd00ff2f7c5ca1552bf139d3fed9e3
+        cli_version: "2.1.323"
+        date: 2026-12-06
+        model: deepseek/deepseek-v4.1-flash
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/69#issuecomment-7456482949
+        run_id: 20261206T110759Z-139ff4
+        environment: Docker on Linux x86_64
+        note: >-
+          Anthropic-compatible gateway with mid-conversation system messages
+          disabled; tested at the pre-merge baseline plus the PR's adapter
+          patch.
+
+  - harness: claude
+    provider: anthropic
+    route: direct
+    protocol: anthropic
+    auth: api_key
+    status: config_supported
+    note: Direct API-key runs read ANTHROPIC_API_KEY; no live trial is recorded.
+    references:
+      - src/aicsbench/agents/claude_code.py
+
+  - harness: claude
+    provider: anthropic
+    route: direct
+    protocol: provider_managed
+    auth: subscription
+    status: config_supported
+    note: >-
+      Subscription runs read CLAUDE_CODE_OAUTH_TOKEN (an OAuth token, not an
+      API key); no live trial is recorded.
+    references:
+      - src/aicsbench/agents/claude_code.py
+
+  # --- cline ---------------------------------------------------------------
+  - harness: cline
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 7da1d259fb8ecd8401315635ed4ec47f45d890f1
+        cli_version: "3.0.76"
+        date: 2026-12-10
+        model: subquadratic/subq-savant-1.4:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/70#issuecomment-7580539250
+        run_id: 20261210T080439Z-db8950
+        environment: Docker on Linux x86_64
+        note: 22 model calls, 575 s agent time; the free model was verified to emit tool calls before the run.
+
+  - harness: cline
+    provider: commandcode
+    route: custom_endpoint
+    protocol: responses
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 7da1d259fb8ecd8401315635ed4ec47f45d890f1
+        cli_version: "3.0.76"
+        date: 2026-12-10
+        model: subquadratic/subq-savant-1.4:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/70#issuecomment-7580539250
+        run_id: 20261210T083053Z-c9c214
+        environment: Docker on Linux x86_64
+        note: openai-native Responses provider; 29 model calls, 154.5 s agent time.
+
+  - harness: cline
+    provider: null
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: config_supported
+    note: >-
+      Verified end to end against a local mock gateway, but no live trial is
+      recorded. At this pin `cline auth --baseurl` cannot create the Anthropic
+      profile, so the adapter writes it directly; an endpoint key named as
+      another provider's variable is rejected before the trial.
+    references:
+      - docs/agents.md#cline-cli
+
+  # --- codebuddy -----------------------------------------------------------
+  - harness: codebuddy
+    provider: null
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: blocked
+    note: >-
+      Adapter and configuration accepted, so the route is treated as
+      supported, but no qualifying trial can run yet.
+    extra_auth: >-
+      a real Tencent account session (`codebuddy login`) beside the gateway
+      key - the key alone creates an anonymous session the model layer rejects
+      before any request reaches the gateway
+    blocked_by: >-
+      a Tencent account session for the trial container, or the separate
+      product-gateway form (`CODEBUDDY_BASE_URL`), which is a different route
+      and not what this adapter configures
+    references:
+      - docs/agents.md#codebuddy-cli
+
+  - harness: codebuddy
+    provider: null
+    route: custom_endpoint
+    protocol: responses
+    auth: api_key
+    status: blocked
+    note: >-
+      Same blocker as the chat route; adapter and configuration accepted, no
+      qualifying trial yet.
+    extra_auth: >-
+      a real Tencent account session (`codebuddy login`) beside the gateway
+      key
+    blocked_by: >-
+      a Tencent account session for the trial container, or the separate
+      product-gateway form (`CODEBUDDY_BASE_URL`), which is a different route
+      and not what this adapter configures
+    references:
+      - docs/agents.md#codebuddy-cli
+
+  - harness: codebuddy
+    provider: null
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: unsupported
+    note: >-
+      Native Anthropic Messages is not documented for a custom model; the
+      adapter rejects it rather than guessing.
+    references:
+      - docs/agents.md#codebuddy-cli
+
+  # --- codex ---------------------------------------------------------------
+  - harness: codex
+    provider: openai
+    route: direct
+    protocol: provider_managed
+    auth: subscription
+    status: smoke_passed
+    trials:
+      - commit: 9b0291dcc46103530f7234d5dba6f9b6fe544e0d
+        cli_version: "0.167.2"
+        date: 2026-12-01
+        model: GPT-6.1 Terra
+        task: url-shortener-api
+        stack: laravel-rust 0.1.2 with PostgreSQL
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/62#issuecomment-7329370044
+        run_id: 20261201T230101Z-29fea7
+        environment: Docker on Linux ARM64
+        note: >-
+          Subscription auth; 4m32s agent time. The first cold image build hit
+          the 30-minute limit in a separate earlier attempt; the base image
+          was prebuilt with a longer timeout. Tested at the PR's own commit
+          (squash-merged, not an ancestor of main); the codex pin there is the
+          current pin 0.167.2.
+      - commit: ce2908fe25bf080d12456d898a9c1367b3f613ae
+        cli_version: "0.167.2"
+        date: 2026-12-02
+        model: GPT-6 Luna
+        task: url-shortener-api
+        stack: >-
+          CodeIgniter 4.7.6, Symfony 8.2.0, Yii 3.2.1, Slim 4.16.0, CakePHP
+          5.4.5, Laravel 13 Boost
+        tooling: standard
+        trial_count: 7
+        repair_count: 0
+        outcome: >-
+          passed 16/16 on every stack; CakePHP scored 0/16 on the first
+          attempt and passed unchanged on re-run 20261202T075552Z-712930
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/63#issuecomment-7342961520
+        run_id: 20261202T062543Z-491beb
+        environment: Docker on Linux ARM64
+        note: >-
+          Subscription auth; five new PHP stacks plus a CakePHP re-run
+          (sixteen total trial stacks). Tested at the PR's own commit
+          (squash-merged, not an ancestor of main); the codex pin there is
+          the current pin 0.167.2.
+
+  - harness: codex
+    provider: openai
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: config_supported
+    note: Direct API-key runs read CODEX_API_KEY; no live trial is recorded.
+    references:
+      - src/aicsbench/agents/codex.py
+
+  # --- commandcode ---------------------------------------------------------
+  - harness: commandcode
+    provider: commandcode
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 4e4ade8
+        cli_version: "1.91.1"
+        date: 2026-12-08
+        model: deepseek/deepseek-v4.1-flash
+        task: url-shortener-api
+        stack: >-
+          9 native stacks (python, ruby, javascript, typescript, rust, php,
+          go, csharp, java)
+        tooling: standard
+        trial_count: 9
+        repair_count: 0
+        outcome: 9/9 stacks passed 16/16 acceptance checks on attempt 1; 0 rate-limit events
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/74#issuecomment-7514205751
+        run_id: 20261208T095027Z-4565a9
+        environment: Docker on Linux x86_64
+        note: max_parallel 8, seed 74; API-key auth via COMMAND_CODE_API_KEY.
+
+  - harness: commandcode
+    provider: commandcode
+    route: direct
+    protocol: provider_managed
+    auth: subscription
+    status: config_supported
+    note: >-
+      Subscription runs use ~/.commandcode/auth.json after `commandcode
+      login`; no live trial is recorded. Custom endpoints are not supported
+      by this adapter.
+    references:
+      - docs/agents.md#command-code
+
+  # --- continue ------------------------------------------------------------
+  - harness: continue
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 678e91b229a6b7b6f8ef369f26938bceee5c9c8a
+        cli_version: "1.5.47"
+        date: 2026-12-10
+        model: meta/muse-ember-1.1:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585995586
+        run_id: 20261210T121509Z-fd8e54
+        environment: Docker on Linux x86_64
+      - commit: 60abbb49327f7fde6e4cae3b2011389bad6253ff
+        cli_version: "1.6.1"
+        date: 2026-12-10
+        model: Command Code Flint 1.1 Free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: no clean acceptance result
+        passed: false
+        url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585430000
+        run_id: 20261210T093047Z-f3738d
+        environment: Docker on Linux x86_64
+        note: >-
+          The evidence names Continue 1.6.1 for this trial; the passing retry
+          and the current pin are 1.5.47.
+
+  - harness: continue
+    provider: openai
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: config_supported
+    note: >-
+      Direct API-key runs read OPENAI_API_KEY; direct provider runs have not
+      been smoke tested against live endpoints.
+    references:
+      - docs/agents.md#deepseek-harness-kimi-code-continue-and-aider
+
+  # --- copilot -------------------------------------------------------------
+  - harness: copilot
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 910ce2b30b39232a1c17096b2941e8a8c86a1830
+        cli_version: "1.0.121"
+        date: 2026-12-05
+        model: deepseek/deepseek-v4.1-flash
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/67#issuecomment-7433981962
+        run_id: 20261205T070300Z-094003
+        environment: Docker on Linux x86_64
+        note: >-
+          BYOK runs in offline mode, which disables Copilot's web tools and
+          GitHub MCP server; 370 s agent time.
+
+  - harness: copilot
+    provider: github
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: config_supported
+    note: >-
+      Direct runs use a GitHub token with Copilot access (a fine-grained PAT
+      with the "Copilot Requests" permission, COPILOT_GITHUB_TOKEN by
+      default); no live trial is recorded. The interactive `copilot login`
+      store is not copied into a trial.
+    references:
+      - docs/agents.md#github-copilot-cli
+
+  # --- cursor --------------------------------------------------------------
+  - harness: cursor
+    provider: cursor
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: blocked
+    note: >-
+      Adapter and configuration accepted, so the route is treated as
+      supported, but no qualifying trial has run.
+    blocked_by: >-
+      a Cursor API key for a live trial - none was available, so the success
+      path has not run live; the command, auth error paths and stream parser
+      were checked against the pinned CLI and its documented formats
+    references:
+      - docs/agents.md#cursor-cli
+      - https://github.com/AICSbench/aicsbench/pull/67#issuecomment-7433981962
+
+  - harness: cursor
+    provider: null
+    route: custom_endpoint
+    protocol: null
+    auth: api_key
+    status: unsupported
+    note: >-
+      The adapter rejects custom endpoints for every wire protocol: Cursor
+      CLI speaks its native agent protocol, and `--endpoint` retargets
+      Cursor's own backend, not an OpenAI-compatible model gateway. A Cursor
+      key is not a gateway key.
+    references:
+      - docs/agents.md#cursor-cli
+
+  - harness: cursor
+    provider: cursor
+    route: direct
+    protocol: provider_managed
+    auth: subscription
+    status: unsupported
+    note: >-
+      Subscription/interactive login is rejected at preflight: the `agent
+      login` credential store is not documented for unattended containers.
+    references:
+      - docs/agents.md#cursor-cli
+
+  # --- dsh (DeepSeek Harness) ----------------------------------------------
+  - harness: dsh
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 678e91b229a6b7b6f8ef369f26938bceee5c9c8a
+        cli_version: 0.2.2-rc.5
+        date: 2026-12-10
+        model: meta/muse-ember-1.1:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585995586
+        run_id: 20261210T121509Z-fd8e54
+        environment: Docker on Linux x86_64
+        note: The Command Code Muse Ember 1.1 Free route from PR #75.
+      - commit: 60abbb49327f7fde6e4cae3b2011389bad6253ff
+        cli_version: 0.2.2-rc.5
+        date: 2026-12-10
+        model: Command Code Flint 1.1 Free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: hit the 1800-second agent timeout; 0/16 acceptance checks
+        passed: false
+        failure: timeout
+        url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585430000
+        run_id: 20261210T093047Z-f3738d
+        environment: Docker on Linux x86_64
+        note: Cause not established; the later Muse Ember run on the same route passed.
+
+  - harness: dsh
+    provider: deepseek
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: config_supported
+    note: >-
+      Direct API-key runs read DEEPSEEK_API_KEY; direct provider runs have
+      not been smoke tested against live endpoints.
+    references:
+      - docs/agents.md#deepseek-harness-kimi-code-continue-and-aider
+
+  - harness: dsh
+    provider: null
+    route: custom_endpoint
+    protocol: responses
+    auth: api_key
+    status: config_supported
+    note: endpoint.wire_api responses is documented for this harness; no trial is recorded on it.
+    references:
+      - docs/agents.md#deepseek-harness-kimi-code-continue-and-aider
+
+  - harness: dsh
+    provider: null
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: config_supported
+    note: endpoint.wire_api anthropic is documented for this harness; no trial is recorded on it.
+    references:
+      - docs/agents.md#deepseek-harness-kimi-code-continue-and-aider
+
+  - harness: dsh
+    provider: null
+    route: custom_endpoint
+    protocol: gemini
+    auth: api_key
+    status: config_supported
+    note: >-
+      endpoint.wire_api gemini is documented for this harness; Gemini
+      gateways commonly serve /v1beta rather than /v1.
+    references:
+      - docs/agents.md#deepseek-harness-kimi-code-continue-and-aider
+
+  # --- goose ---------------------------------------------------------------
+  - harness: goose
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 23933525263b583ec8a96b71e951d465002169ac
+        cli_version: "1.61.1"
+        date: 2026-12-06
+        model: deepseek/deepseek-v4.1-flash
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/68#issuecomment-7451095094
+        run_id: 20261206T034440Z-147d44
+        environment: Docker on Linux x86_64
+        note: 276 s agent time, 635,166 total tokens; the same harness on the older head 78562e6 returned HTTP 401.
+
+  - harness: goose
+    provider: openai
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: config_supported
+    note: >-
+      Direct API-key runs read OPENAI_API_KEY (or the provider's variable via
+      options.api_key_env); no live trial is recorded.
+    references:
+      - docs/agents.md#goose
+
+  # --- grok ----------------------------------------------------------------
+  - harness: grok
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 5f2c97fe1e05505b502dde97f4ebecaad6bb65ca
+        cli_version: "1.0.104"
+        date: 2026-12-10
+        model: subquadratic/subq-savant-1.4:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/71#issuecomment-7582597896
+        run_id: 20261210T095943Z-a8034d
+        environment: Docker on Linux x86_64
+        note: 669 s agent time; standard tooling, one trial, no repairs.
+      - commit: 5f2c97fe1e05505b502dde97f4ebecaad6bb65ca
+        cli_version: "1.0.104"
+        date: 2026-12-10
+        model: Command Code Flint 1.1 Free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: agent_error after 535 s; 0/16 acceptance checks
+        passed: false
+        failure: timeout
+        url: https://github.com/AICSbench/aicsbench/pull/71#issuecomment-7582175028
+        run_id: 20261210T094124Z-41f93e
+        environment: Docker on Linux x86_64
+        note: >-
+          The CLI reported retry_deadline: the model did not answer within
+          its headless retry deadline; the cause was not established.
+
+  - harness: grok
+    provider: null
+    route: custom_endpoint
+    protocol: responses
+    auth: api_key
+    status: config_supported
+    note: >-
+      options.api_backend responses is documented; verified against a local
+      mock gateway, no live trial recorded.
+    references:
+      - docs/agents.md#xai-grok-build-grok
+
+  - harness: grok
+    provider: null
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: config_supported
+    note: >-
+      The messages backend sends Authorization: Bearer beside the
+      adapter-added x-api-key and anthropic-version headers, so a gateway
+      that rejects an unexpected Bearer header cannot be used; verified
+      against a local mock gateway, no live trial recorded.
+    references:
+      - docs/agents.md#xai-grok-build-grok
+
+  - harness: grok
+    provider: xai
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: config_supported
+    note: >-
+      Direct runs use XAI_API_KEY and the CLI's own model catalog; no live
+      trial is recorded.
+    references:
+      - docs/agents.md#xai-grok-build-grok
+
+  - harness: grok
+    provider: xai
+    route: direct
+    protocol: provider_managed
+    auth: subscription
+    status: config_supported
+    note: >-
+      Subscription runs copy a host ~/.grok/auth.json that must already be
+      signed in; a fresh container cannot run the browser or device-code
+      flow. No live trial is recorded.
+    references:
+      - docs/agents.md#xai-grok-build-grok
+
+  # --- junie ---------------------------------------------------------------
+  - harness: junie
+    provider: null
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: config_supported
+    note: >-
+      Verified end to end against a local mock gateway on this wire with only
+      the gateway key; no live trial is recorded. A 429 is retried for minutes
+      with no stdout, so bound it with options.max_steps and
+      options.time_limit_seconds.
+    references:
+      - docs/agents.md#junie
+
+  - harness: junie
+    provider: null
+    route: custom_endpoint
+    protocol: responses
+    auth: api_key
+    status: config_supported
+    note: >-
+      Verified end to end against a local mock gateway on this wire with only
+      the gateway key; no live trial is recorded. A 429 is retried for minutes
+      with no stdout, so bound it with options.max_steps and
+      options.time_limit_seconds.
+    references:
+      - docs/agents.md#junie
+
+  - harness: junie
+    provider: null
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: config_supported
+    note: >-
+      Verified end to end against a local mock gateway on this wire with only
+      the gateway key; no live trial is recorded. A 429 is retried for minutes
+      with no stdout, so bound it with options.max_steps and
+      options.time_limit_seconds.
+    references:
+      - docs/agents.md#junie
+
+  # --- kilo ----------------------------------------------------------------
+  - harness: kilo
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 910ce2b30b39232a1c17096b2941e8a8c86a1830
+        cli_version: "7.8.40"
+        date: 2026-12-05
+        model: deepseek/deepseek-v4.1-flash
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/67#issuecomment-7433981962
+        run_id: 20261205T070300Z-094003
+        environment: Docker on Linux x86_64
+        note: 170 s agent time.
+
+  - harness: kilo
+    provider: kilo
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: config_supported
+    note: Direct API-key runs read KILO_API_KEY for Kilo Gateway; no live trial is recorded.
+    references:
+      - docs/agents.md#kilo-cli
+
+  - harness: kilo
+    provider: kilo
+    route: direct
+    protocol: provider_managed
+    auth: subscription
+    status: config_supported
+    note: >-
+      Subscription runs copy ~/.local/share/kilo/auth.json after `kilo auth
+      login`; no live trial is recorded.
+    references:
+      - docs/agents.md#kilo-cli
+
+  # --- kimi ----------------------------------------------------------------
+  - harness: kimi
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 678e91b229a6b7b6f8ef369f26938bceee5c9c8a
+        cli_version: "2.9.1"
+        date: 2026-12-10
+        model: meta/muse-ember-1.1:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585995586
+        run_id: 20261210T121509Z-fd8e54
+        environment: Docker on Linux x86_64
+      - commit: 60abbb49327f7fde6e4cae3b2011389bad6253ff
+        cli_version: "2.9.1"
+        date: 2026-12-10
+        model: Command Code Flint 1.1 Free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: no clean acceptance result
+        passed: false
+        url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585430000
+        run_id: 20261210T093047Z-f3738d
+        environment: Docker on Linux x86_64
+        note: Cause not established; the later Muse Ember run on the same route passed.
+
+  - harness: kimi
+    provider: moonshot
+    route: direct
+    protocol: provider_managed
+    auth: api_key
+    status: config_supported
+    note: >-
+      Direct API-key runs read KIMI_API_KEY (Moonshot Platform); direct
+      provider runs have not been smoke tested against live endpoints.
+    references:
+      - docs/agents.md#deepseek-harness-kimi-code-continue-and-aider
+
+  - harness: kimi
+    provider: null
+    route: custom_endpoint
+    protocol: responses
+    auth: api_key
+    status: config_supported
+    note: endpoint.wire_api responses is documented for this harness; no trial is recorded on it.
+    references:
+      - docs/agents.md#deepseek-harness-kimi-code-continue-and-aider
+
+  - harness: kimi
+    provider: null
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: config_supported
+    note: endpoint.wire_api anthropic is documented for this harness; no trial is recorded on it.
+    references:
+      - docs/agents.md#deepseek-harness-kimi-code-continue-and-aider
+
+  # --- mini ----------------------------------------------------------------
+  - harness: mini
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 7da1d259fb8ecd8401315635ed4ec47f45d890f1
+        cli_version: "2.4.6"
+        date: 2026-12-10
+        model: subquadratic/subq-savant-1.4:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/70#issuecomment-7580539250
+        run_id: 20261210T080439Z-db8950
+        environment: Docker on Linux x86_64
+        note: 22 model calls, 338 s agent time.
+
+  - harness: mini
+    provider: commandcode
+    route: custom_endpoint
+    protocol: responses
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 7da1d259fb8ecd8401315635ed4ec47f45d890f1
+        cli_version: "2.4.6"
+        date: 2026-12-10
+        model: subquadratic/subq-savant-1.4:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/70#issuecomment-7580539250
+        run_id: 20261210T083053Z-c9c214
+        environment: Docker on Linux x86_64
+        note: litellm_response Responses wire; 13 model calls, 261.5 s agent time.
+
+  - harness: mini
+    provider: null
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: config_supported
+    note: >-
+      Verified end to end against a local mock gateway; the Messages base
+      URL must be the API root (LiteLLM appends /v1/messages). No live trial
+      is recorded.
+    references:
+      - docs/agents.md#mini-swe-agent
+
+  # --- opencode ------------------------------------------------------------
+  - harness: opencode
+    provider: google-ai-studio
+    route: direct
+    protocol: gemini
+    auth: api_key
+    status: config_supported
+    note: >-
+      OpenCode's built-in Google provider against the direct Gemini API
+      (GEMINI_API_KEY by default); no trial is recorded on this route.
+    references:
+      - https://opencode.ai/docs/providers/
+
+  - harness: opencode
+    provider: google-ai-studio
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: config_supported
+    note: >-
+      Google's OpenAI-compatible Chat Completions endpoint
+      (generativelanguage.googleapis.com/v1beta/openai) used as a custom
+      gateway; a different route from the direct Gemini API above. No trial is
+      recorded on this route.
+    references:
+      - https://ai.google.dev/gemini-api/docs/openai
+
+  - harness: opencode
+    provider: opencode
+    route: direct
+    protocol: provider_managed
+    auth: subscription
+    status: config_supported
+    note: >-
+      Subscription runs copy ~/.local/share/opencode/auth.json from `opencode
+      auth login`; no live trial is recorded.
+    references:
+      - src/aicsbench/agents/opencode.py
+
+  # --- pi ------------------------------------------------------------------
+  - harness: pi
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 23933525263b583ec8a96b71e951d465002169ac
+        cli_version: "1.8.0"
+        date: 2026-12-06
+        model: deepseek/deepseek-v4.1-flash
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/68#issuecomment-7451379737
+        run_id: 20261206T041244Z-a7628c
+        environment: Docker on Linux x86_64
+        note: >-
+          Ran with the agent image's Node bumped to 22.23.5 - a local fix at
+          the time, now the repo's pinned agent Node; 230.85 s agent time,
+          232,201 tokens.
+      - commit: 23933525263b583ec8a96b71e951d465002169ac
+        cli_version: "1.8.0"
+        date: 2026-12-06
+        model: deepseek/deepseek-v4.1-flash
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: agent_error before reaching the API; 0/16 acceptance checks
+        passed: false
+        failure: harness
+        url: https://github.com/AICSbench/aicsbench/pull/68#issuecomment-7451095094
+        run_id: 20261206T034440Z-147d44
+        environment: Docker on Linux x86_64
+        note: >-
+          Node 22.11.0 reported ERR_REQUIRE_ESM loading the pinned Pi; the
+          follow-up run with Node 22.23.5 passed.
+
+  # --- qwen ----------------------------------------------------------------
+  - harness: qwen
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 7c394c3cc6dd00ff2f7c5ca1552bf139d3fed9e3
+        cli_version: "0.29.4"
+        date: 2026-12-06
+        model: deepseek/deepseek-v4.1-flash
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/69#issuecomment-7456538425
+        run_id: 20261206T110759Z-139ff4
+        environment: Docker on Linux x86_64
+        note: >-
+          options.wall_time_budget_seconds 1800; total trial time 11:19,
+          agent time 11:06; tested at the pre-merge baseline plus the PR's
+          adapter patch.
+      - commit: 23933525263b583ec8a96b71e951d465002169ac
+        cli_version: "0.29.4"
+        date: 2026-12-06
+        model: deepseek/deepseek-v4.1-flash
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: >-
+          agent_error: the CLI exceeded its own 120-second wall-clock budget
+          and exited 55; acceptance had passed 16/16 but the trial did not
+          complete
+        passed: false
+        failure: timeout
+        url: https://github.com/AICSbench/aicsbench/pull/68#issuecomment-7451095094
+        run_id: 20261206T034440Z-147d44
+        environment: Docker on Linux x86_64
+        note: >-
+          For longer tasks raise options.wall_time_budget_seconds; the
+          trial's own timeout still applies.
+
+  - harness: qwen
+    provider: alibaba
+    route: direct
+    protocol: provider_managed
+    auth: subscription
+    status: config_supported
+    note: >-
+      Subscription runs copy ~/.qwen/oauth_creds.json; no live trial is
+      recorded.
+    references:
+      - docs/agents.md#qwen-code
+
+  # --- trae ----------------------------------------------------------------
+  - harness: trae
+    provider: null
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: config_supported
+    note: >-
+      wire_api chat maps to Trae's openrouter (OpenAI-compatible Chat
+      Completions) client; verified end to end against a local mock gateway,
+      no live trial recorded.
+    references:
+      - docs/agents.md#trae-agent
+
+  - harness: trae
+    provider: null
+    route: custom_endpoint
+    protocol: responses
+    auth: api_key
+    status: config_supported
+    note: >-
+      wire_api responses maps to Trae's openai (Responses API) client;
+      verified end to end against a local mock gateway, no live trial
+      recorded.
+    references:
+      - docs/agents.md#trae-agent
+
+  - harness: trae
+    provider: null
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: config_supported
+    note: >-
+      wire_api anthropic maps to Trae's Anthropic Messages SDK client;
+      verified end to end against a local mock gateway, no live trial
+      recorded.
+    references:
+      - docs/agents.md#trae-agent
+
+  # --- vibe ----------------------------------------------------------------
+  - harness: vibe
+    provider: commandcode
+    route: custom_endpoint
+    protocol: chat
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 7da1d259fb8ecd8401315635ed4ec47f45d890f1
+        cli_version: "3.2.1"
+        date: 2026-12-10
+        model: subquadratic/subq-savant-1.4:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/70#issuecomment-7580539250
+        run_id: 20261210T080439Z-db8950
+        environment: Docker on Linux x86_64
+        note: 39 steps, 482 s agent time.
+      - commit: 7da1d259fb8ecd8401315635ed4ec47f45d890f1
+        cli_version: "3.2.1"
+        date: 2026-12-10
+        model: reflection/beam-contributor:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: agent_error after ~10 s; 0/16 acceptance checks
+        passed: false
+        url: https://github.com/AICSbench/aicsbench/pull/70#issuecomment-7580539250
+        run_id: 20261210T072805Z-92d085
+        environment: Docker on Linux x86_64
+        note: >-
+          Model limitation, not an adapter bug: that free model rejects any
+          request containing an assistant tool_calls + tool-result turn on
+          both wires; other free models accept them.
+
+  - harness: vibe
+    provider: commandcode
+    route: custom_endpoint
+    protocol: responses
+    auth: api_key
+    status: smoke_passed
+    trials:
+      - commit: 7da1d259fb8ecd8401315635ed4ec47f45d890f1
+        cli_version: "3.2.1"
+        date: 2026-12-10
+        model: subquadratic/subq-savant-1.4:free
+        task: url-shortener-api
+        stack: FastAPI 0.115
+        tooling: standard
+        trial_count: 1
+        repair_count: 0
+        outcome: passed 16/16 acceptance checks
+        passed: true
+        url: https://github.com/AICSbench/aicsbench/pull/70#issuecomment-7580539250
+        run_id: 20261210T083053Z-c9c214
+        environment: Docker on Linux x86_64
+        note: openai-responses style; 56 steps, 321.6 s agent time.
+
+  - harness: vibe
+    provider: null
+    route: custom_endpoint
+    protocol: anthropic
+    auth: api_key
+    status: config_supported
+    note: >-
+      At this pin the Anthropic transport drops an assistant turn whose tool
+      call follows a text block, so gateways that emit preamble text before
+      tool calls end runs early; the base URL must be the API root. Verified
+      against a local mock gateway, no live trial recorded.
+    references:
+      - docs/agents.md#mistral-vibe

@@ -148,6 +148,8 @@ class AgentAdapter(ABC):
     name: ClassVar[str]
     """Stable identifier used on the CLI and in results, e.g. ``"codex"``."""
     display_name: ClassVar[str]
+    cli_version: ClassVar[str]
+    """Pinned CLI version this adapter installs and records on every trial."""
 
     def __init__(self, options: dict[str, Any] | None = None) -> None:
         self.options: dict[str, Any] = dict(options or {})
