@@ -2,7 +2,7 @@ name: Upgrade harness versions
 
 on:
   schedule:
-    - cron: '0 2 */2 * *' # every second day of the month, 09:00 WIB
+    - cron: '0 2 * * 1' # Monday, 09:00 WIB
   workflow_dispatch:
 
 permissions:

@@ -9,7 +9,7 @@ Copilot CLI, Kilo CLI, Cursor CLI, Pi, Qwen Code and Goose on 2026-12-05;
 Grok Build, Junie, Trae Agent, CodeBuddy, Mistral Vibe, mini-SWE-agent and Cline on
 2026-12-06). Bumping a version means re-checking this page.
 
-Every second day the `Upgrade harness versions` workflow runs
+Every Monday the `Upgrade harness versions` workflow runs
 `scripts/upgrade_harnesses.py`, which looks up each harness's newest upstream
 release (npm, PyPI, GitHub releases or commits, Cursor's install script) and
 keeps one pull request open with the bumped pins, docs and test literals. It
