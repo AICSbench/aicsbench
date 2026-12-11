@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import shutil
 import sys
 from pathlib import Path
@@ -78,6 +79,7 @@ def test_bump_moves_the_pin_docs_and_tests_together(repo: Path) -> None:
     assert f"@tencent-ai/codebuddy-code@{old_codebuddy}`" not in docs
     assert "Junie CLI `999999.1`" in docs
     assert "`mistral-vibe==99999.9.9`" in docs
+    assert "installs Vibe **99999.9.9**" in docs
 
     tests = (repo / "tests/test_builtin_adapters.py").read_text()
     assert 'layer.cli_version == "99999.0.0"' in tests
@@ -170,3 +172,32 @@ def test_summary_lists_bumps_failures_and_manual_harnesses() -> None:
     assert "| `codex` | `1.0.0` | `1.1.0` |" in report
     assert "`pi`: HTTPError: 503" in report
     assert all(f"`{name}`" in report for name in upgrade.MANUAL)
+
+
+def test_github_release_skips_releases_without_the_installed_assets(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def release(tag: str, *assets: str) -> dict[str, Any]:
+        return {"tag_name": tag, "assets": [{"name": name} for name in assets]}
+
+    # Newest first: a nightly build and a draft sit above the stable release.
+    pages = {
+        1: [
+            release("4300.0", "junie-nightly-4300.0-linux-amd64.zip"),
+            {**release("4299.9", *_junie_assets("4299.9")), "draft": True},
+            release("4289.3", *_junie_assets("4289.3")),
+            release("4231.3", *_junie_assets("4231.3")),
+        ],
+        2: [],
+    }
+
+    def fake_get(url: str, accept: str = "application/json") -> bytes:
+        page = int(url.rsplit("page=", 1)[1])
+        return json.dumps(pages[page]).encode()
+
+    monkeypatch.setattr(upgrade, "_get", fake_get)
+    assert upgrade.latest_version(_harness("junie")) == "4289.3"
+
+
+def _junie_assets(version: str) -> tuple[str, ...]:
+    return tuple(f"junie-release-{version}-linux-{arch}.zip" for arch in ("amd64", "aarch64"))

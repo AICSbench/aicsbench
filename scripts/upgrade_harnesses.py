@@ -114,7 +114,14 @@ HARNESSES: tuple[Harness, ...] = (
     _npm("dsh", "DeepSeekHarnessAdapter", "gateway", "@deepseek-ai/dsh"),
     _npm("kimi", "KimiCodeAdapter", "gateway", "@moonshot-ai/kimi-code"),
     _npm("continue", "ContinueAdapter", "gateway", "@continuedev/cli"),
-    Harness("vibe", "VibeAdapter", "vibe", "pypi", "mistral-vibe"),
+    Harness(
+        "vibe",
+        "VibeAdapter",
+        "vibe",
+        "pypi",
+        "mistral-vibe",
+        doc_specs=("installs Vibe **{version}**",),
+    ),
     Harness("mini", "MiniSweAgentAdapter", "mini_swe", "pypi", "mini-swe-agent"),
     Harness("aider", "AiderAdapter", "gateway", "pypi", "aider-chat"),
     Harness(
@@ -153,7 +160,7 @@ HARNESSES: tuple[Harness, ...] = (
         "cursor",
         "https://cursor.com/install",
         constant="_CURSOR_VERSION",
-        doc_specs=("Cursor CLI `{version}`",),
+        doc_specs=("Cursor CLI `{version}`", "Cursor CLI **{version}**"),
     ),
 )
 
@@ -372,19 +379,31 @@ def _pypi_latest(package: str) -> str:
     return version
 
 
-def _github_release(harness: Harness) -> str:
-    release = _json(f"https://api.github.com/repos/{harness.package}/releases/latest")
-    tag = str(release["tag_name"])
-    if not tag.startswith(harness.tag_prefix):
-        raise ValueError(f"{harness.package}: tag {tag} lacks prefix {harness.tag_prefix!r}")
-    version = tag[len(harness.tag_prefix) :]
-    names = {str(asset.get("name")) for asset in release.get("assets", [])}
-    missing = [
-        a for a in (t.replace("{version}", version) for t in harness.assets) if a not in names
-    ]
-    if missing:
-        raise ValueError(f"{harness.package} {tag} lacks assets {missing}")
-    return version
+def _github_release(harness: Harness, pages: int = 3) -> str:
+    """The newest published release that carries every required asset.
+
+    ``releases/latest`` is not enough: some projects (Junie) publish nightly
+    builds as ordinary releases, so the newest release is often one whose
+    assets the adapter does not install. Releases are listed newest first.
+    """
+    seen = 0
+    for page in range(1, pages + 1):
+        url = f"https://api.github.com/repos/{harness.package}/releases?per_page=100&page={page}"
+        releases = json.loads(_get(url))
+        if not isinstance(releases, list) or not releases:
+            break
+        for release in releases:
+            seen += 1
+            tag = str(release.get("tag_name", ""))
+            if release.get("draft") or release.get("prerelease"):
+                continue
+            if not tag.startswith(harness.tag_prefix):
+                continue
+            version = tag[len(harness.tag_prefix) :]
+            names = {str(asset.get("name")) for asset in release.get("assets", [])}
+            if all(t.replace("{version}", version) in names for t in harness.assets):
+                return version
+    raise ValueError(f"{harness.package}: none of the newest {seen} releases has {harness.assets}")
 
 
 def _github_head(repo: str) -> str:
