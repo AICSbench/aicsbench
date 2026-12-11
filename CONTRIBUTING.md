@@ -103,3 +103,11 @@ shipped task version and a test fails when it drifts.
 - Report the environment generically (for example, Docker on Linux ARM64).
   Omit server IPs, hostnames, SSH details, credentials, private URLs and
   paths, and raw logs that may expose them.
+- Update the compatibility matrix for any route the result covers: add or
+  edit the route's entry in `src/aicsbench/compatibility/catalog.yaml`
+  (status, trial record with commit, CLI version, model, and the PR evidence
+  URL; a failed trial belongs on the same route, and a newer failure must
+  replace an older pass as the row's status), then regenerate the page with
+  `python scripts/gen_compatibility_docs.py` and commit it. The catalog
+  validates that smoke rows carry evidence, so a pass without a public
+  evidence link does not validate.

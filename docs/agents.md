@@ -96,6 +96,19 @@ Permission prompts are turned off in every CLI: the trial container is the
 execution boundary and the agent runs as a non-root user. It shares a per-trial
 network with its services and can make outbound HTTPS requests.
 
+## Compatibility matrix
+
+Which harness works with which provider or gateway, over which protocol and
+auth mode, is tracked per route in [compatibility.md](compatibility.md): one
+status per harness × provider or gateway × route type × protocol × auth mode,
+backed by smoke-test evidence with the pinned CLI version and tested model. A
+pass on one route never carries to another protocol, auth mode, or pin, and
+routes the adapters do not cover are omitted rather than guessed. The page is
+generated from `src/aicsbench/compatibility/catalog.yaml`
+(`python scripts/gen_compatibility_docs.py`); see
+[CONTRIBUTING.md](CONTRIBUTING.md#smoke-test-evidence) for how to record a new
+result.
+
 ## What each agent reports
 
 | Metric | Claude Code | Codex CLI | OpenCode | Amp |
