@@ -14,7 +14,7 @@ Smoke evidence is a route check, not a benchmark result: it says a pinned harnes
 | Blocked | A prerequisite prevented the trial (a missing session or credential). The row says what would unblock it. |
 | Unsupported | The current adapter rejects or cannot express the route. |
 
-The catalog tracks 63 routes: 21 smoke passed, 34 config supported, 0 smoke failed, 3 blocked, 5 unsupported. Failed trials stay on their route's evidence list, newest first, so a newer failure can never hide behind an older pass.
+The catalog tracks 66 routes: 21 smoke passed, 34 config supported, 0 smoke failed, 3 blocked, 8 unsupported. Failed trials stay on their route's evidence list, newest first, so a newer failure can never hide behind an older pass.
 
 Trials link the public PR evidence comment (never keys, private URLs, or raw logs; see the [smoke-test evidence policy](https://github.com/AICSbench/aicsbench/blob/main/CONTRIBUTING.md#smoke-test-evidence)). When a harness pin changes, mark the route's evidence as applying to the older version and re-run a trial before trusting the route again.
 
@@ -24,6 +24,7 @@ Trials link the public PR evidence comment (never keys, private URLs, or raw log
 | --- | --- | --- | --- | --- | --- |
 | [aider](#harness-aider) | commandcode | Custom endpoint | Chat Completions | API key | Smoke passed |
 | [aider](#harness-aider) | openai | Direct | provider-managed | API key | Config supported, untested |
+| [amp](#harness-amp) | any gateway | Custom endpoint | — | API key | Unsupported |
 | [amp](#harness-amp) | amp | Direct | provider-managed | API key | Smoke passed |
 | [amp](#harness-amp) | amp | Direct | provider-managed | subscription | Unsupported |
 | [claude](#harness-claude) | commandcode | Custom endpoint | Anthropic Messages | API key | Smoke passed |
@@ -37,6 +38,7 @@ Trials link the public PR evidence comment (never keys, private URLs, or raw log
 | [codebuddy](#harness-codebuddy) | any gateway | Custom endpoint | Anthropic Messages | API key | Unsupported |
 | [codex](#harness-codex) | openai | Direct | provider-managed | API key | Config supported, untested |
 | [codex](#harness-codex) | openai | Direct | provider-managed | subscription | Smoke passed |
+| [commandcode](#harness-commandcode) | any gateway | Custom endpoint | — | API key | Unsupported |
 | [commandcode](#harness-commandcode) | commandcode | Direct | provider-managed | API key | Smoke passed |
 | [commandcode](#harness-commandcode) | commandcode | Direct | provider-managed | subscription | Config supported, untested |
 | [continue](#harness-continue) | commandcode | Custom endpoint | Chat Completions | API key | Smoke passed |
@@ -51,6 +53,7 @@ Trials link the public PR evidence comment (never keys, private URLs, or raw log
 | [dsh](#harness-dsh) | deepseek | Direct | provider-managed | API key | Config supported, untested |
 | [copilot](#harness-copilot) | commandcode | Custom endpoint | Chat Completions | API key | Smoke passed |
 | [copilot](#harness-copilot) | github | Direct | provider-managed | API key | Config supported, untested |
+| [agy](#harness-agy) | any gateway | Custom endpoint | — | API key | Unsupported |
 | [agy](#harness-agy) | google-ai-studio | Direct | native Gemini | API key | Smoke passed |
 | [agy](#harness-agy) | google-ai-studio | Direct | native Gemini | subscription | Unsupported |
 | [goose](#harness-goose) | commandcode | Custom endpoint | Chat Completions | API key | Smoke passed |
@@ -117,8 +120,17 @@ Adapter `amp` · pinned CLI `0.0.1795276835-g0feb0c` · auth: API key · [adapte
 
 | Provider / gateway | Route | Protocol | Auth mode | Status | Evidence |
 | --- | --- | --- | --- | --- | --- |
+| any gateway | Custom endpoint | — | API key | Unsupported | [reference](https://github.com/AICSbench/aicsbench/blob/main/src/aicsbench/agents/amp.py) |
 | amp | Direct | provider-managed | API key | **Smoke passed** | [1 trial](#route-amp-amp-direct-provider_managed-api-key) |
 | amp | Direct | provider-managed | subscription | Unsupported | [reference](https://github.com/AICSbench/aicsbench/blob/main/docs/agents.md#amp) |
+
+<a id="route-amp-any-custom-endpoint-na-api-key"></a>
+#### any gateway / custom endpoint / any protocol / API key — Unsupported
+
+The adapter rejects custom endpoints for every wire protocol: Amp routes requests through its own service and accepts no gateway configuration.
+
+- Reference: [src/aicsbench/agents/amp.py](https://github.com/AICSbench/aicsbench/blob/main/src/aicsbench/agents/amp.py)
+- Reference: [docs/agents.md#amp](https://github.com/AICSbench/aicsbench/blob/main/docs/agents.md#amp)
 
 <a id="route-amp-amp-direct-provider_managed-api-key"></a>
 #### amp / direct / provider-managed / API key — Smoke passed
@@ -252,7 +264,7 @@ Direct API-key runs read CODEX_API_KEY; no live trial is recorded.
 <a id="route-codex-openai-direct-provider_managed-subscription"></a>
 #### openai / direct / provider-managed / subscription — Smoke passed
 
-- **2026-12-02**, run `20261202T062543Z-491beb`, CLI `0.167.2`, commit `ce2908fe25bf080d12456d898a9c1367b3f613ae`: GPT-6 Luna on `url-shortener-api` / CodeIgniter 4.7.6, Symfony 8.2.0, Yii 3.2.1, Slim 4.16.0, CakePHP 5.4.5, Laravel 13 Boost, standard tooling, 7 trials, 0 repairs, Docker on Linux ARM64 — **passed 16/16 on every stack; CakePHP scored 0/16 on the first attempt and passed unchanged on re-run 20261202T075552Z-712930** Note: Subscription auth; five new PHP stacks plus a CakePHP re-run (sixteen total trial stacks). Tested at the PR's own commit (squash-merged, not an ancestor of main); the codex pin there is the current pin 0.167.2. [evidence](https://github.com/AICSbench/aicsbench/pull/63#issuecomment-7342961520)
+- **2026-12-02**, run `20261202T062543Z-491beb`, CLI `0.167.2`, commit `ce2908fe25bf080d12456d898a9c1367b3f613ae`: GPT-6 Luna on `url-shortener-api` / CodeIgniter 4.7.6, Symfony 8.2.0, Yii 3.2.1, Slim 4.16.0, CakePHP 5.4.5, Laravel 13 Boost, plus the pre-existing Laravel 11 stack, standard tooling, 7 trials, 0 repairs, Docker on Linux ARM64 — **5 of 7 stacks passed 16/16; CakePHP 5.4.5 scored 0/16 (generated API routes hit CSRF middleware, and missing-code GETs returned 200) and passed unchanged on re-run 20261202T075552Z-712930; the pre-existing Laravel 11 stack scored 2/16 (its generated POST route hit web CSRF middleware), with no re-run recorded** Note: Subscription auth; no limit or timeout in the run. The PR concludes every new stack produced a passing end-to-end implementation with no stack or acceptance changes between attempts. Tested at the PR's own commit (squash-merged, not an ancestor of main); the codex pin there is the current pin 0.167.2. [evidence](https://github.com/AICSbench/aicsbench/pull/63#issuecomment-7342961520)
 - **2026-12-01**, run `20261201T230101Z-29fea7`, CLI `0.167.2`, commit `9b0291dcc46103530f7234d5dba6f9b6fe544e0d`: GPT-6.1 Terra on `url-shortener-api` / laravel-rust 0.1.2 with PostgreSQL, standard tooling, 1 trial, 0 repairs, Docker on Linux ARM64 — **passed 16/16 acceptance checks** Note: Subscription auth; 4m32s agent time. The first cold image build hit the 30-minute limit in a separate earlier attempt; the base image was prebuilt with a longer timeout. Tested at the PR's own commit (squash-merged, not an ancestor of main); the codex pin there is the current pin 0.167.2. [evidence](https://github.com/AICSbench/aicsbench/pull/62#issuecomment-7329370044)
 
 <a id="harness-commandcode"></a>
@@ -262,8 +274,17 @@ Adapter `commandcode` · pinned CLI `1.91.1` · auth: subscription or API key ·
 
 | Provider / gateway | Route | Protocol | Auth mode | Status | Evidence |
 | --- | --- | --- | --- | --- | --- |
+| any gateway | Custom endpoint | — | API key | Unsupported | [reference](https://github.com/AICSbench/aicsbench/blob/main/src/aicsbench/agents/commandcode.py) |
 | commandcode | Direct | provider-managed | API key | **Smoke passed** | [1 trial](#route-commandcode-commandcode-direct-provider_managed-api-key) |
 | commandcode | Direct | provider-managed | subscription | Config supported, untested | [reference](https://github.com/AICSbench/aicsbench/blob/main/docs/agents.md#command-code) |
+
+<a id="route-commandcode-any-custom-endpoint-na-api-key"></a>
+#### any gateway / custom endpoint / any protocol / API key — Unsupported
+
+The adapter rejects custom endpoints for every wire protocol; runs are direct (Command Code account or API key) only.
+
+- Reference: [src/aicsbench/agents/commandcode.py](https://github.com/AICSbench/aicsbench/blob/main/src/aicsbench/agents/commandcode.py)
+- Reference: [docs/agents.md#command-code](https://github.com/AICSbench/aicsbench/blob/main/docs/agents.md#command-code)
 
 <a id="route-commandcode-commandcode-direct-provider_managed-api-key"></a>
 #### commandcode / direct / provider-managed / API key — Smoke passed
@@ -351,7 +372,7 @@ Adapter `dsh` · pinned CLI `0.2.2-rc.5` · auth: API key · [adapter docs](http
 <a id="route-dsh-commandcode-custom-endpoint-chat-api-key"></a>
 #### commandcode / custom endpoint / Chat Completions / API key — Smoke passed
 
-- **2026-12-10**, run `20261210T121509Z-fd8e54`, CLI `0.2.2-rc.5`, commit `678e91b229a6b7b6f8ef369f26938bceee5c9c8a`: meta/muse-ember-1.1:free on `url-shortener-api` / FastAPI 0.115, standard tooling, 1 trial, 0 repairs, Docker on Linux x86_64 — **passed 16/16 acceptance checks** Note: The Command Code Muse Ember 1.1 Free route from PR. [evidence](https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585995586)
+- **2026-12-10**, run `20261210T121509Z-fd8e54`, CLI `0.2.2-rc.5`, commit `678e91b229a6b7b6f8ef369f26938bceee5c9c8a`: meta/muse-ember-1.1:free on `url-shortener-api` / FastAPI 0.115, standard tooling, 1 trial, 0 repairs, Docker on Linux x86_64 — **passed 16/16 acceptance checks** Note: The Command Code Muse Ember 1.1 Free pass from PR #75's live retry on the chat wire; Responses, Anthropic Messages, native Gemini, and direct provider auth were not covered. [evidence](https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585995586)
 - **2026-12-10**, run `20261210T093047Z-f3738d`, CLI `0.2.2-rc.5`, commit `60abbb49327f7fde6e4cae3b2011389bad6253ff`: Command Code Flint 1.1 Free on `url-shortener-api` / FastAPI 0.115, standard tooling, 1 trial, 0 repairs, Docker on Linux x86_64 — **failed: hit the 1800-second agent timeout; 0/16 acceptance checks** (timeout failure) Note: Cause not established; the later Muse Ember run on the same route passed. [evidence](https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585430000)
 
 <a id="route-dsh-any-custom-endpoint-responses-api-key"></a>
@@ -411,8 +432,17 @@ Adapter `agy` · pinned CLI `1.5.14` · auth: API key · [adapter docs](https://
 
 | Provider / gateway | Route | Protocol | Auth mode | Status | Evidence |
 | --- | --- | --- | --- | --- | --- |
+| any gateway | Custom endpoint | — | API key | Unsupported | [reference](https://github.com/AICSbench/aicsbench/blob/main/src/aicsbench/agents/agy.py) |
 | google-ai-studio | Direct | native Gemini | API key | **Smoke passed** | [2 trials](#route-agy-google-ai-studio-direct-gemini-api-key) |
 | google-ai-studio | Direct | native Gemini | subscription | Unsupported | [reference](https://github.com/AICSbench/aicsbench/blob/main/docs/agents.md#google-antigravity-agy) |
+
+<a id="route-agy-any-custom-endpoint-na-api-key"></a>
+#### any gateway / custom endpoint / any protocol / API key — Unsupported
+
+The adapter rejects custom endpoints for every wire protocol: pinned 1.5.14 talks to Google's Gemini API directly and offers no configurable base URL. Out of scope for this adapter by design.
+
+- Reference: [src/aicsbench/agents/agy.py](https://github.com/AICSbench/aicsbench/blob/main/src/aicsbench/agents/agy.py)
+- Reference: [docs/agents.md#google-antigravity-agy](https://github.com/AICSbench/aicsbench/blob/main/docs/agents.md#google-antigravity-agy)
 
 <a id="route-agy-google-ai-studio-direct-gemini-api-key"></a>
 #### google-ai-studio / direct / native Gemini / API key — Smoke passed
@@ -675,9 +705,10 @@ Google's OpenAI-compatible Chat Completions endpoint (generativelanguage.googlea
 <a id="route-opencode-google-ai-studio-direct-gemini-api-key"></a>
 #### google-ai-studio / direct / native Gemini / API key — Config supported, untested
 
-OpenCode's built-in Google provider against the direct Gemini API (GEMINI_API_KEY by default); no trial is recorded on this route.
+OpenCode's built-in Google provider against the direct Gemini API. Upstream defaults to GEMINI_API_KEY, but the adapter's api_key_env option defaults to ANTHROPIC_API_KEY, so a trial of this route needs an explicit api_key_env override; no trial is recorded on this route.
 
 - Reference: [https://opencode.ai/docs/providers/](https://opencode.ai/docs/providers/)
+- Reference: [src/aicsbench/agents/opencode.py](https://github.com/AICSbench/aicsbench/blob/main/src/aicsbench/agents/opencode.py)
 
 <a id="route-opencode-opencode-direct-provider_managed-subscription"></a>
 #### opencode / direct / provider-managed / subscription — Config supported, untested

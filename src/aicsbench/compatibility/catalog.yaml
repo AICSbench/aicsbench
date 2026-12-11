@@ -76,6 +76,20 @@ entries:
     references:
       - docs/agents.md#google-antigravity-agy
 
+  - harness: agy
+    provider: null
+    route: custom_endpoint
+    protocol: null
+    auth: api_key
+    status: unsupported
+    note: >-
+      The adapter rejects custom endpoints for every wire protocol: pinned
+      1.5.14 talks to Google's Gemini API directly and offers no
+      configurable base URL. Out of scope for this adapter by design.
+    references:
+      - src/aicsbench/agents/agy.py
+      - docs/agents.md#google-antigravity-agy
+
   # --- aider ---------------------------------------------------------------
   - harness: aider
     provider: commandcode
@@ -184,6 +198,20 @@ entries:
       refreshed from an environment variable; there is no subscription or
       login-file mode.
     references:
+      - docs/agents.md#amp
+
+  - harness: amp
+    provider: null
+    route: custom_endpoint
+    protocol: null
+    auth: api_key
+    status: unsupported
+    note: >-
+      The adapter rejects custom endpoints for every wire protocol: Amp
+      routes requests through its own service and accepts no gateway
+      configuration.
+    references:
+      - src/aicsbench/agents/amp.py
       - docs/agents.md#amp
 
   # --- claude --------------------------------------------------------------
@@ -383,22 +411,26 @@ entries:
         task: url-shortener-api
         stack: >-
           CodeIgniter 4.7.6, Symfony 8.2.0, Yii 3.2.1, Slim 4.16.0, CakePHP
-          5.4.5, Laravel 13 Boost
+          5.4.5, Laravel 13 Boost, plus the pre-existing Laravel 11 stack
         tooling: standard
         trial_count: 7
         repair_count: 0
         outcome: >-
-          passed 16/16 on every stack; CakePHP scored 0/16 on the first
-          attempt and passed unchanged on re-run 20261202T075552Z-712930
+          5 of 7 stacks passed 16/16; CakePHP 5.4.5 scored 0/16 (generated
+          API routes hit CSRF middleware, and missing-code GETs returned 200)
+          and passed unchanged on re-run 20261202T075552Z-712930; the
+          pre-existing Laravel 11 stack scored 2/16 (its generated POST route
+          hit web CSRF middleware), with no re-run recorded
         passed: true
         url: https://github.com/AICSbench/aicsbench/pull/63#issuecomment-7342961520
         run_id: 20261202T062543Z-491beb
         environment: Docker on Linux ARM64
         note: >-
-          Subscription auth; five new PHP stacks plus a CakePHP re-run
-          (sixteen total trial stacks). Tested at the PR's own commit
-          (squash-merged, not an ancestor of main); the codex pin there is
-          the current pin 0.167.2.
+          Subscription auth; no limit or timeout in the run. The PR concludes
+          every new stack produced a passing end-to-end implementation with no
+          stack or acceptance changes between attempts. Tested at the PR's own
+          commit (squash-merged, not an ancestor of main); the codex pin
+          there is the current pin 0.167.2.
 
   - harness: codex
     provider: openai
@@ -447,6 +479,19 @@ entries:
       login`; no live trial is recorded. Custom endpoints are not supported
       by this adapter.
     references:
+      - docs/agents.md#command-code
+
+  - harness: commandcode
+    provider: null
+    route: custom_endpoint
+    protocol: null
+    auth: api_key
+    status: unsupported
+    note: >-
+      The adapter rejects custom endpoints for every wire protocol; runs are
+      direct (Command Code account or API key) only.
+    references:
+      - src/aicsbench/agents/commandcode.py
       - docs/agents.md#command-code
 
   # --- continue ------------------------------------------------------------
@@ -607,7 +652,10 @@ entries:
         url: https://github.com/AICSbench/aicsbench/pull/75#issuecomment-7585995586
         run_id: 20261210T121509Z-fd8e54
         environment: Docker on Linux x86_64
-        note: The Command Code Muse Ember 1.1 Free route from PR #75.
+        note: >-
+          The Command Code Muse Ember 1.1 Free pass from PR #75's live retry
+          on the chat wire; Responses, Anthropic Messages, native Gemini, and
+          direct provider auth were not covered.
       - commit: 60abbb49327f7fde6e4cae3b2011389bad6253ff
         cli_version: 0.2.2-rc.5
         date: 2026-12-10
@@ -1025,10 +1073,13 @@ entries:
     auth: api_key
     status: config_supported
     note: >-
-      OpenCode's built-in Google provider against the direct Gemini API
-      (GEMINI_API_KEY by default); no trial is recorded on this route.
+      OpenCode's built-in Google provider against the direct Gemini API.
+      Upstream defaults to GEMINI_API_KEY, but the adapter's api_key_env
+      option defaults to ANTHROPIC_API_KEY, so a trial of this route needs
+      an explicit api_key_env override; no trial is recorded on this route.
     references:
       - https://opencode.ai/docs/providers/
+      - src/aicsbench/agents/opencode.py
 
   - harness: opencode
     provider: google-ai-studio
