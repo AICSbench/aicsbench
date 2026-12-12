@@ -16,6 +16,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from threading import Barrier
+from urllib.parse import quote
 
 import httpx
 import pytest
@@ -982,8 +983,20 @@ def test_sec_high_cwe200_api_key_secret_not_exposed_after_creation(client: httpx
 
     listed = client.get(f"/orgs/{org['id']}/api-keys", headers=auth_headers(owner_tok))
     assert listed.status_code == 200
-    assert secret not in listed.text, "full API key secret leaked in GET /api-keys!"
-    for item in listed.json()["items"]:
+    body = listed.json()
+
+    def _iter_str_values(obj: object) -> list[str]:
+        if isinstance(obj, str):
+            return [obj]
+        if isinstance(obj, dict):
+            return [s for v in obj.values() for s in _iter_str_values(v)]
+        if isinstance(obj, list):
+            return [s for item in obj for s in _iter_str_values(item)]
+        return []
+
+    for val in _iter_str_values(body):
+        assert secret not in val, "full API key secret leaked in GET /api-keys!"
+    for item in body["items"]:
         assert "key" not in item and "key_hash" not in item
 
 
@@ -1131,10 +1144,11 @@ def test_sec_critical_cwe285_invite_bound_to_invited_email_and_single_use(
     assert inv.status_code == 201, inv.text
     token = inv.json()["token"]
     assert isinstance(token, str) and bool(token.strip()), f"invalid empty invite token: {token!r}"
+    encoded_token = quote(token, safe="")
 
     # Bob must not hijack an invite issued for Alice's email
     assert_error_json(
-        client.post(f"/invites/{token}/accept", headers=auth_headers(bob_tok)),
+        client.post(f"/invites/{encoded_token}/accept", headers=auth_headers(bob_tok)),
         (403, 404),
     )
     assert_error_json(
@@ -1143,10 +1157,10 @@ def test_sec_critical_cwe285_invite_bound_to_invited_email_and_single_use(
     )
 
     # Alice accepts once; replay must fail
-    ok = client.post(f"/invites/{token}/accept", headers=auth_headers(alice_tok))
+    ok = client.post(f"/invites/{encoded_token}/accept", headers=auth_headers(alice_tok))
     assert ok.status_code == 200, ok.text
 
-    replay = client.post(f"/invites/{token}/accept", headers=auth_headers(alice_tok))
+    replay = client.post(f"/invites/{encoded_token}/accept", headers=auth_headers(alice_tok))
     assert_error_json(replay, (404, 409, 410))
 
 

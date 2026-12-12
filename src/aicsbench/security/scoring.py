@@ -1049,15 +1049,14 @@ def scan_local(
     batch_size = 300
     for i in range(0, len(files), batch_size):
         batch = files[i : i + batch_size]
-        cmd = [*base_cmd, *(str(f) for f in batch)]
+        cmd = [*base_cmd, "--", *(str(f) for f in batch)]
         t0 = time.monotonic()
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, check=False)
         elapsed += time.monotonic() - t0
         if proc.returncode not in (0, 1):
-            raise RuntimeError(
-                f"opengrep exited with code {proc.returncode}: {proc.stderr.strip()[:500]}"
-            )
-        payload = json.loads(proc.stdout)
+            err = proc.stderr.decode("utf-8", errors="replace").strip()[:500]
+            raise RuntimeError(f"opengrep exited with code {proc.returncode}: {err}")
+        payload = json.loads(proc.stdout.decode("utf-8", errors="surrogateescape"))
         raw_results.extend(payload.get("results", []))
         errors.extend(payload.get("errors", []))
 
