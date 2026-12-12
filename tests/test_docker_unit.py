@@ -82,6 +82,9 @@ def test_package_install_skips_when_everything_is_present() -> None:
     assert "test -s /etc/ssl/certs/ca-certificates.crt" in _package_install_script(
         ["ca-certificates"]
     )
+    # A library package cannot be probed as a command, and the loader cache
+    # can be stale on a machine the library runs on; the file must be checked.
+    assert "ls /usr/lib/*/libatomic.so.1" in _package_install_script(["libatomic1"])
 
 
 def test_images_are_pulled_and_layer_built_once() -> None:

@@ -59,6 +59,12 @@ itself on 2026-12-12:
   to ``default``), so a requested level is ignored rather than sent.
 * ``XKCODE_DISABLE_TELEMETRY`` and ``XKCODE_DISABLE_ERROR_REPORTING``
   (documented as ``=1``) keep a trial from reporting anything about itself.
+* The platform binary (``@xkiro/cli-linux-*``) links ``libatomic.so.1`` on
+  glibc: without the Debian ``libatomic1`` package the CLI exits before the
+  first model request, so the image layer declares it in ``requires``. A
+  Linux x86-64 Docker smoke run caught the missing package; the host
+  development environment already had it, which is why the mock-gateway runs
+  never surfaced it.
 """
 
 from __future__ import annotations
@@ -125,7 +131,10 @@ class XKcodeAdapter(CliAgentAdapter):
         return AgentImageLayer(
             agent=self.name,
             cli_version=self.cli_version,
-            requires=["node"],
+            # libatomic1: the CLI's platform binary links libatomic.so.1 on
+            # glibc and exits before the first model request when it is
+            # missing (caught by a Linux x86-64 Docker smoke run).
+            requires=["node", "libatomic1"],
             install_commands=[
                 # The platform's pinned Node.js satisfies the CLI's >=18 and
                 # npm resolves the platform binary (@xkiro/cli-linux-*) as an

@@ -853,7 +853,11 @@ is therefore **endpoint-only**: there is no subscription path at all. The trial
 image installs `@xkiro/code@2.5.2` and runs `xkcode --json --mode yolo
 --disallowed-tools "Agent WebFetch Skill mcp__node_repl__js" --cwd <workdir>
 -p <prompt>`; a run prints one JSON object whose `response` is the agent's final
-message and whose `usage` counts the whole run.
+message and whose `usage` counts the whole run. The image layer also installs
+the Debian `libatomic1` package: the CLI's platform binary links
+`libatomic.so.1` on glibc and exits before the first model request without it
+(a Linux x86-64 Docker smoke run caught the miss; a plain host install can
+already have the library and never surface it).
 
 **Custom endpoint.** The adapter logs a provider in non-interactively first:
 `xkcode auth login --provider custom --name bench --base-url <url>
@@ -1079,6 +1083,12 @@ earlier login was reachable:
 - **Tool trimming.** `--disallowed-tools` removed the subagent, web-search,
   web-fetch and skill tools plus the one builtin MCP tool: the request's tool
   list went from 25 to 21, and no MCP tool reached the model.
+- **Docker smoke (outside this environment).** A maintainer's Linux x86-64
+  Docker smoke run of the adapter at this pin failed before the first model
+  request with a missing `libatomic.so.1`; the image layer now installs
+  `libatomic1`, and the layer's generated Dockerfile and skip-probe cover it.
+  The rerun is the maintainer's, since no Docker daemon exists in the
+  development environment.
 
 What this does not cover: Docker image builds (no Docker daemon is available
 in the development environment, so the image-layer recipe was checked by

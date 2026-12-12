@@ -2742,7 +2742,9 @@ def test_xkcode_is_api_key_only_and_needs_an_endpoint(tmp_path: Path) -> None:
 def test_xkcode_image_layer_pins_the_npm_package() -> None:
     layer = XKcodeAdapter().image_layer()
     assert layer.cli_version == "2.5.2"
-    assert layer.requires == ["node"]
+    # The platform binary links libatomic.so.1 on glibc; a Docker smoke run
+    # showed the CLI exiting before the first model request without it.
+    assert layer.requires == ["node", "libatomic1"]
     install = " ".join(layer.install_commands)
     assert "npm install -g --no-audit --no-fund @xkiro/code@2.5.2" in install
     assert "latest" not in install
