@@ -873,6 +873,10 @@ its full canonical shape, empty rule arrays included - the CLI silently
 discards a file that omits `providerConfigRules` or `modelConfigRules`, and
 with it the selection. Verified against the pinned build: a run with the
 generated config answered with the selected model, not the list's first.
+The endpoint's key variable must not be named `XKCODE_DATA_BASE_DIR`: the
+adapter reserves that name for the per-trial data directory, and a credential
+that arrived under it would be masked by the directory path - the selection is
+rejected up front instead of failing at login with a confusing 401.
 
 `XKCODE_DATA_BASE_DIR` moves all xkcode state (the encrypted key store, the
 session database, the generated config), so the adapter points it at a
@@ -892,7 +896,10 @@ cache buckets are recorded as "of which cached" and never added on top.
 **Rate limits can look like a timeout.** Against a 429 endpoint the pinned
 build retried with backoff for more than 150 s without writing to stdout and
 without a retry-count knob; the run dies on the trial's timeout with the status
-and body on stderr, which is what the adapter reports as the limit. A rejected
+and body on stderr, which is what the adapter reports as the limit. The
+orchestrator classifies such a trial as **rate-limited**, not timed out: a
+trial the clock ended while the CLI was still retrying a fatal limit pauses
+the run and is retried on resume, like any other quota stop. A rejected
 key (401) exits 1 with an empty stdout, and the provider error dump on stderr
 fails the trial as an agent error.
 

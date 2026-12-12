@@ -970,10 +970,13 @@ def _drop_shadowed_api_key(
 def _final_status(
     agent: AgentRunResult, quality: QualityMetrics, tester_ok: bool = True
 ) -> TrialStatus:
-    if agent.timed_out:
-        return TrialStatus.TIMED_OUT
+    # A confirmed terminal limit wins over the clock: a CLI that retries a 429
+    # until the trial's timeout (xKCode) was stopped by the limit, and the run
+    # must pause and retry the trial on resume, not record a plain timeout.
     if agent.stopped_by_rate_limit:
         return TrialStatus.RATE_LIMITED
+    if agent.timed_out:
+        return TrialStatus.TIMED_OUT
     if not agent.succeeded:
         return TrialStatus.AGENT_ERROR
     passed, total = quality.tests_passed, quality.tests_total

@@ -32,7 +32,7 @@ from aicsbench.agents.opencode import OpenCodeAdapter
 from aicsbench.agents.pi import PI_MODELS_ENV, PiAdapter
 from aicsbench.agents.qwen import QwenCodeAdapter
 from aicsbench.agents.trae import _API_KEY_ENV, _BASE_URL_ENV, TraeAgentAdapter
-from aicsbench.agents.xkcode import XKcodeAdapter
+from aicsbench.agents.xkcode import XKCODE_DATA_DIR_ENV, XKcodeAdapter
 from aicsbench.config.experiment import EndpointConfig
 from aicsbench.environment.base import CommandResult
 from aicsbench.errors import ConfigurationError
@@ -2857,14 +2857,16 @@ def test_xkcode_login_failure_names_the_models_requirement(tmp_path: Path) -> No
     result = XKcodeAdapter().run(xkcode_task(tmp_path), runner)
     assert not result.succeeded
     assert result.exit_code is None
+    assert not result.timed_out
     assert not result.rate_limit_events
     # The CLI validates the key against GET <base>/models at login, so the
     # error says what the gateway must serve.
     assert result.error and "auth login failed" in result.error
     assert "gateway.example.com/v1/models" in result.error
     assert "ENOTFOUND" in result.error
-    # The agent was never started.
-    assert len(runner.calls) == 1
+    # The agent was never started, but the failed login still cleaned up.
+    assert len(runner.calls) == 2
+    assert runner.calls[-1]["command"] == ["rm", "-rf", "/tmp/aicsbench-xkcode-t1"]
 
 
 def test_xkcode_config_write_failure_skips_the_run(tmp_path: Path) -> None:
@@ -2886,9 +2888,78 @@ def test_xkcode_config_write_failure_skips_the_run(tmp_path: Path) -> None:
     result = XKcodeAdapter().run(xkcode_task(tmp_path), runner)
     assert not result.succeeded
     assert result.exit_code is None
+    assert not result.timed_out
     assert result.error and "could not write" in result.error
-    # Login ran; the agent never started.
-    assert len(runner.calls) == 2
+    # Login ran and the agent never started; the half-written state was removed.
+    assert len(runner.calls) == 3
+    assert runner.calls[-1]["command"] == ["rm", "-rf", "/tmp/aicsbench-xkcode-t1"]
+
+
+def test_xkcode_setup_timeouts_are_recorded_not_errored(tmp_path: Path) -> None:
+    # A setup command that the clock ends must reach the orchestrator as a
+    # timeout, not as an agent error; the flag survives the failure return.
+    class LoginTimeoutRunner(XkcodeRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+            env = kw.get("env") or {}
+            if list(command)[:2] == ["sh", "-c"] and not any(
+                k.startswith("AICSBENCH_") for k in env
+            ):
+                self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+                return CommandResult(
+                    command=list(command),
+                    exit_code=None,
+                    stdout="",
+                    stderr="",
+                    duration_seconds=float(timeout_seconds),
+                    timed_out=True,
+                )
+            return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+    class WriteTimeoutRunner(XkcodeRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+            env = kw.get("env") or {}
+            if list(command)[:2] == ["sh", "-c"] and any(k.startswith("AICSBENCH_") for k in env):
+                self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+                return CommandResult(
+                    command=list(command),
+                    exit_code=None,
+                    stdout="",
+                    stderr="",
+                    duration_seconds=float(timeout_seconds),
+                    timed_out=True,
+                )
+            return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+    login = XKcodeAdapter().run(xkcode_task(tmp_path), LoginTimeoutRunner(""))
+    assert login.timed_out and not login.succeeded
+    assert login.error and "auth login failed" in login.error
+
+    write = XKcodeAdapter().run(xkcode_task(tmp_path), WriteTimeoutRunner(""))
+    assert write.timed_out and not write.succeeded
+    assert write.error and "could not write" in write.error
+
+
+def test_xkcode_rejects_its_data_dir_variable_as_a_key_name(tmp_path: Path) -> None:
+    # The adapter sets XKCODE_DATA_BASE_DIR per trial; a credential under the
+    # same name would be masked by the directory path when the login reads it.
+    endpoint = EndpointConfig(
+        provider="commandcode",
+        base_url="https://gateway.example.com/v1",
+        api_key_env=XKCODE_DATA_DIR_ENV,
+    )
+    subject = xkcode_task(tmp_path, endpoint=endpoint)
+    adapter = XKcodeAdapter()
+    with pytest.raises(ConfigurationError, match="reserves XKCODE_DATA_BASE_DIR"):
+        adapter.build_command(subject)
+    with pytest.raises(ConfigurationError, match="reserves XKCODE_DATA_BASE_DIR"):
+        adapter.run(subject, StubRunner(""))
+    # The CLI's own key variable does not shadow the logged-in custom provider,
+    # so it stays an ordinary name (verified against the pinned build).
+    assert adapter.endpoint_auth(
+        EndpointConfig(
+            provider="commandcode", base_url="https://g.example/v1", api_key_env="XKCODE_API_KEY"
+        )
+    ).env == ["XKCODE_API_KEY"]
 
 
 def test_xkcode_auth_error_is_not_a_rate_limit(tmp_path: Path) -> None:
@@ -2924,6 +2995,34 @@ def test_xkcode_rate_limit_is_fatal_and_reported_from_stderr(tmp_path: Path) -> 
     messages = " ".join(event.message for event in result.rate_limit_events)
     assert "429" in messages and "rate limit exceeded" in messages
     assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_xkcode_rate_limit_after_a_timeout_keeps_both_flags(tmp_path: Path) -> None:
+    # The 429 retry loop outlives the trial's clock: the result carries a
+    # timeout and a fatal limit at once, and the orchestrator must classify
+    # the limit (pause and retry on resume), not the clock.
+    class ClockRunner(XkcodeRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+            res = super().run(command, timeout_seconds=timeout_seconds, **kw)
+            if kw.get("stdout_path"):
+                return CommandResult(
+                    command=list(command),
+                    exit_code=None,
+                    stdout=res.stdout,
+                    stderr=res.stderr,
+                    duration_seconds=float(timeout_seconds),
+                    timed_out=True,
+                )
+            return res
+
+    runner = ClockRunner("", stderr=(SAMPLES / "xkcode_rate_limit.stderr.txt").read_text())
+    result = XKcodeAdapter().run(xkcode_task(tmp_path), runner)
+    assert result.timed_out
+    assert result.stopped_by_rate_limit
+    assert "429" in result.rate_limit_events[0].message
+    # An ordinary timeout, with no limit in the output, carries no limit event.
+    plain = XKcodeAdapter().run(xkcode_task(tmp_path), ClockRunner(""))
+    assert plain.timed_out and not plain.stopped_by_rate_limit
 
 
 def test_xkcode_exit_zero_without_a_response_fails_the_run(tmp_path: Path) -> None:

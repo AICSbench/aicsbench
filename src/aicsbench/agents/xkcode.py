@@ -38,8 +38,12 @@ itself on 2026-12-12:
   ID; a mock run confirmed the selected model answers, not the list's first.
 * ``XKCODE_DATA_BASE_DIR`` moves all xkcode state (``<dir>/.xkcode/...``);
   the adapter points it at a per-trial directory and removes the directory
-  after the run, so the encrypted key, the session database and the generated
-  config never survive a trial. ``XKCODE_HOME`` does not move the data.
+  after the run - including when a setup step fails - so the encrypted key,
+  the session database and the generated config never survive a trial.
+  ``XKCODE_HOME`` does not move the data. The name is therefore reserved: an
+  endpoint that names its key variable ``XKCODE_DATA_BASE_DIR`` is rejected,
+  because the directory value would mask the credential inside the container
+  (the login would pipe the path instead of the key).
 * The request wire is OpenAI-compatible Chat Completions only (``POST
   <base_url>/chat/completions``, ``stream: true``,
   ``stream_options.include_usage``, ``tool_choice: "auto"``); a custom
@@ -99,6 +103,13 @@ XKCODE_CONFIG_ENV = "AICSBENCH_XKCODE_PROVIDER_CONFIG"
 The value is written to ``<data>/.xkcode/v2/provider_config.json`` and then
 removed from the environment before the agent starts. It holds no secret: the
 key travels in the endpoint's own variable, by name.
+"""
+
+XKCODE_DATA_DIR_ENV = "XKCODE_DATA_BASE_DIR"
+"""The env var that moves all xkcode state; the adapter owns it, per trial.
+
+Reserved: an endpoint must not name its key variable the same, or the
+per-trial data-directory value would mask the credential inside the container.
 """
 
 XKCODE_DISABLED_TOOLS = "Agent WebFetch Skill mcp__node_repl__js"
@@ -185,7 +196,7 @@ class XKcodeAdapter(CliAgentAdapter):
 
     def endpoint_env(self, task: AgentTask) -> dict[str, str]:
         """The per-trial data directory keeps the run off the user's state."""
-        return {"XKCODE_DATA_BASE_DIR": self._data_base(task)}
+        return {XKCODE_DATA_DIR_ENV: self._data_base(task)}
 
     def command_model(self, task: AgentTask) -> str:
         """The model ID sent to the gateway, without a ``<provider>/`` label."""
@@ -195,6 +206,12 @@ class XKcodeAdapter(CliAgentAdapter):
                 "xkcode needs a custom model endpoint: the xKiro sign-in is an interactive "
                 "browser flow a trial container cannot complete, and without an endpoint "
                 "there is no gateway to configure"
+            )
+        if endpoint.api_key_env == XKCODE_DATA_DIR_ENV:
+            raise ConfigurationError(
+                f"xkcode reserves {XKCODE_DATA_DIR_ENV} for its per-trial data directory: "
+                "name the endpoint's key variable something else, or the login would "
+                "pipe the directory path instead of the key"
             )
         if not task.model:
             raise ConfigurationError(
@@ -232,44 +249,52 @@ class XKcodeAdapter(CliAgentAdapter):
         endpoint = task.endpoint
         assert endpoint is not None
         base = self._data_base(task)
-        env = {"XKCODE_DATA_BASE_DIR": base}
-        # The key is piped from the endpoint's own variable, which reaches the
-        # container by name; the value never appears in argv, in this command's
-        # environment, or in the stored command line.
-        login = runner.run(
-            [
-                "sh",
-                "-c",
-                f'printf %s "${endpoint.api_key_env}" | {self.executable} auth login '
-                f"--provider custom --name {XKCODE_PROVIDER_NAME} "
-                f"--base-url {shlex.quote(endpoint.base_url)} --api-key-stdin",
-            ],
-            timeout_seconds=60,
-            env=env,
-        )
-        if not login.ok:
-            detail = _last_line(login.stderr) or _last_line(login.stdout)
-            reason = f": {detail}" if detail else ""
-            return self._failed(
-                task,
-                "xkcode auth login failed; the gateway must serve GET "
-                f"{endpoint.base_url.rstrip('/')}/models{reason}",
-            )
-        write = runner.run(
-            [
-                "sh",
-                "-c",
-                f'mkdir -p "$1" && printf %s "${{{XKCODE_CONFIG_ENV}}}" '
-                f'> "$1/provider_config.json"',
-                "sh",
-                f"{base}/.xkcode/v2",
-            ],
-            timeout_seconds=60,
-            env={**env, XKCODE_CONFIG_ENV: json.dumps(self.provider_config(task))},
-        )
-        if not write.ok:
-            return self._failed(task, f"could not write {base}/.xkcode/v2/provider_config.json")
+        env = {XKCODE_DATA_DIR_ENV: base}
+        # The cleanup covers the setup steps too: a login or config write that
+        # fails must not leave the encrypted key store behind, in a container
+        # that ``cleanup=False`` would retain.
         try:
+            # The key is piped from the endpoint's own variable, which reaches the
+            # container by name; the value never appears in argv, in this command's
+            # environment, or in the stored command line.
+            login = runner.run(
+                [
+                    "sh",
+                    "-c",
+                    f'printf %s "${endpoint.api_key_env}" | {self.executable} auth login '
+                    f"--provider custom --name {XKCODE_PROVIDER_NAME} "
+                    f"--base-url {shlex.quote(endpoint.base_url)} --api-key-stdin",
+                ],
+                timeout_seconds=60,
+                env=env,
+            )
+            if not login.ok:
+                detail = _last_line(login.stderr) or _last_line(login.stdout)
+                reason = f": {detail}" if detail else ""
+                return self._failed(
+                    task,
+                    "xkcode auth login failed; the gateway must serve GET "
+                    f"{endpoint.base_url.rstrip('/')}/models{reason}",
+                    timed_out=login.timed_out,
+                )
+            write = runner.run(
+                [
+                    "sh",
+                    "-c",
+                    f'mkdir -p "$1" && printf %s "${{{XKCODE_CONFIG_ENV}}}" '
+                    f'> "$1/provider_config.json"',
+                    "sh",
+                    f"{base}/.xkcode/v2",
+                ],
+                timeout_seconds=60,
+                env={**env, XKCODE_CONFIG_ENV: json.dumps(self.provider_config(task))},
+            )
+            if not write.ok:
+                return self._failed(
+                    task,
+                    f"could not write {base}/.xkcode/v2/provider_config.json",
+                    timed_out=write.timed_out,
+                )
             return super().run(task, runner)
         finally:
             # The encrypted key and the session database do not survive a trial.
@@ -280,10 +305,13 @@ class XKcodeAdapter(CliAgentAdapter):
         trial = re.sub(r"[^A-Za-z0-9_.-]", "_", task.trial_id)
         return f"/tmp/aicsbench-xkcode-{trial}"
 
-    def _failed(self, task: AgentTask, message: str) -> AgentRunResult:
+    def _failed(self, task: AgentTask, message: str, *, timed_out: bool = False) -> AgentRunResult:
         now = datetime.now(timezone.utc)
         return AgentRunResult(
             exit_code=None,
+            # The orchestrator records a setup timeout as a timeout, not an
+            # agent error, so the flag survives the failure return.
+            timed_out=timed_out,
             started_at=now,
             finished_at=now,
             # Record the argv shape that would have run, without the prompt.
