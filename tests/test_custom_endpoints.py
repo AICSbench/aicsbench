@@ -344,7 +344,9 @@ def test_copilot_endpoint_selection_requires_a_model() -> None:
         AgentSelection.model_validate({"agent": "copilot", "endpoint": endpoint_payload()})
 
 
-@pytest.mark.parametrize("agent", ["grok", "pi", "qwen", "goose", "junie", "trae", "codebuddy"])
+@pytest.mark.parametrize(
+    "agent", ["grok", "pi", "qwen", "goose", "junie", "trae", "codebuddy", "xkcode"]
+)
 def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> None:
     with pytest.raises(ValueError, match=f"a {agent} selection with an endpoint"):
         AgentSelection.model_validate({"agent": agent, "endpoint": endpoint_payload()})
@@ -359,6 +361,8 @@ def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> No
         ("kimi", "gemini", False),
         ("kimi", "responses", True),
         ("dsh", "gemini", True),
+        ("xkcode", "responses", False),
+        ("xkcode", "anthropic", False),
     ],
 )
 def test_gateway_harness_endpoint_protocol(agent: str, wire: str, supported: bool) -> None:
@@ -384,6 +388,7 @@ def test_endpoint_model_form_is_required_only_for_provider_model_harnesses() -> 
     assert AgentSelection.model_validate(selection("trae", "openai/gpt-6-luna"))
     assert AgentSelection.model_validate(selection("codebuddy", "gpt-6-luna"))
     assert AgentSelection.model_validate(selection("grok", "openai/gpt-6-luna"))
+    assert AgentSelection.model_validate(selection("xkcode", "gpt-6-luna"))
     assert AgentSelection.model_validate({"agent": "cursor", "model": "composer-2.5"})
 
 

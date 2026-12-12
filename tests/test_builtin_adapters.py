@@ -32,6 +32,7 @@ from aicsbench.agents.opencode import OpenCodeAdapter
 from aicsbench.agents.pi import PI_MODELS_ENV, PiAdapter
 from aicsbench.agents.qwen import QwenCodeAdapter
 from aicsbench.agents.trae import _API_KEY_ENV, _BASE_URL_ENV, TraeAgentAdapter
+from aicsbench.agents.xkcode import XKcodeAdapter
 from aicsbench.config.experiment import EndpointConfig
 from aicsbench.environment.base import CommandResult
 from aicsbench.errors import ConfigurationError
@@ -178,6 +179,7 @@ def test_builtins_are_registered() -> None:
         "opencode",
         "pi",
         "qwen",
+        "xkcode",
     } <= set(default_registry.names())
 
 
@@ -2692,3 +2694,246 @@ def test_grok_bounds_the_cli_retries(tmp_path: Path) -> None:
         )
     )
     assert document["models"]["max_retries"] == 1
+
+
+# -- xKCode ---------------------------------------------------------------------
+
+
+class XkcodeRunner(StubRunner):
+    """Serves the xkcode call sequence: login, config write, run, cleanup.
+
+    The login command is a ``sh -c`` with no generated payload, so the shared
+    stub's config-write branch must not take it: the subclass only passes
+    ``sh -c`` calls that carry an ``AICSBENCH_`` payload through.
+    """
+
+    def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+        env = kw.get("env") or {}
+        if list(command)[:2] == ["sh", "-c"] and not any(k.startswith("AICSBENCH_") for k in env):
+            self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+            return CommandResult(
+                command=list(command), exit_code=0, stdout="", stderr="", duration_seconds=0.0
+            )
+        return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+
+def xkcode_task(tmp_path: Path, **kw: Any) -> AgentTask:
+    endpoint = EndpointConfig(
+        provider="commandcode", base_url="https://gateway.example.com/v1", api_key_env="K"
+    )
+    defaults: dict[str, Any] = dict(
+        model="commandcode/deepseek-v4.1-flash",
+        endpoint=endpoint,
+        auth_mode=AuthMode.API_KEY,
+    )
+    return task(tmp_path, **{**defaults, **kw})
+
+
+def test_xkcode_is_api_key_only_and_needs_an_endpoint(tmp_path: Path) -> None:
+    adapter = XKcodeAdapter()
+    with pytest.raises(ConfigurationError, match="API-key only"):
+        adapter.default_auth(AuthMode.SUBSCRIPTION)
+    assert adapter.default_auth(AuthMode.API_KEY).env == ["XKCODE_API_KEY"]
+    # The xKiro sign-in is interactive, so there is no direct run to configure.
+    with pytest.raises(ConfigurationError, match="custom model endpoint"):
+        adapter.build_command(task(tmp_path, auth_mode=AuthMode.API_KEY))
+
+
+def test_xkcode_image_layer_pins_the_npm_package() -> None:
+    layer = XKcodeAdapter().image_layer()
+    assert layer.cli_version == "2.5.2"
+    assert layer.requires == ["node"]
+    install = " ".join(layer.install_commands)
+    assert "npm install -g --no-audit --no-fund @xkiro/code@2.5.2" in install
+    assert "latest" not in install
+    assert layer.env["XKCODE_DISABLE_TELEMETRY"] == "1"
+    assert layer.env["XKCODE_DISABLE_ERROR_REPORTING"] == "1"
+
+
+def test_xkcode_command_and_isolation(tmp_path: Path) -> None:
+    adapter = XKcodeAdapter()
+    subject = xkcode_task(tmp_path)
+    cmd = adapter.build_command(subject)
+    assert cmd[0] == "xkcode"
+    assert cmd[cmd.index("--mode") + 1] == "yolo"
+    assert "--json" in cmd  # a flag, not paired with a value
+    # Subagents, web tools and the builtin MCP tool are removed for the run.
+    assert cmd[cmd.index("--disallowed-tools") + 1] == "Agent WebFetch Skill mcp__node_repl__js"
+    assert cmd[cmd.index("--cwd") + 1] == "/workspace"
+    assert cmd[-2:] == ["-p", "Build the API"]
+    # The per-trial data directory keeps the encrypted key off the user's home.
+    assert adapter.endpoint_env(subject) == {"XKCODE_DATA_BASE_DIR": "/tmp/aicsbench-xkcode-t1"}
+    # The key reaches the container under the endpoint's own name only.
+    assert adapter.endpoint_auth(subject.endpoint).env == ["K"]  # type: ignore[arg-type]
+
+
+def test_xkcode_needs_an_explicit_model_with_an_endpoint(tmp_path: Path) -> None:
+    adapter = XKcodeAdapter()
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        adapter.build_command(xkcode_task(tmp_path, model=None))
+    with pytest.raises(ConfigurationError, match="explicit model"):
+        adapter.run(xkcode_task(tmp_path, model=None), StubRunner(""))
+
+
+def test_xkcode_generated_provider_config_selects_the_model(tmp_path: Path) -> None:
+    config = XKcodeAdapter().provider_config(xkcode_task(tmp_path))
+    selection = config["config"]["defaultModelSelection"]
+    # A fixed provider name keeps the slug deterministic: --name bench.
+    assert selection["providerId"] == "custom:bench"
+    # The endpoint's provider prefix is a label, not part of the model ID.
+    assert selection["modelId"] == "deepseek-v4.1-flash"
+    # The empty rule arrays are required: a file that omits them is silently
+    # discarded, and with it the model selection.
+    assert config["schemaVersion"] == 1
+    assert config["config"]["providerConfigRules"] == {"providerRules": []}
+    assert config["config"]["modelConfigRules"] == {
+        "providerModelRules": [],
+        "manualProviderModelRules": [],
+    }
+    # The document names no credential: the key lives only in the CLI's own
+    # encrypted store, written by `auth login` from the piped variable.
+    assert "K" not in json.dumps(config)
+
+
+def test_xkcode_success(tmp_path: Path) -> None:
+    adapter = XKcodeAdapter()
+    runner = XkcodeRunner((SAMPLES / "xkcode_success.json").read_text())
+    result = adapter.run(xkcode_task(tmp_path), runner)
+    assert result.succeeded and result.error is None and not result.rate_limit_events
+    tokens = result.usage.tokens
+    # The gateway charged 780 input of which 260 cached per request; the CLI's
+    # inputTokens already includes the cached input, so nothing is added back.
+    assert tokens.input_tokens.value == 1560
+    assert tokens.input_tokens.note == "already includes cached input"
+    assert tokens.cached_input_tokens.value == 520
+    assert tokens.output_tokens.value == 240
+    assert tokens.reasoning_tokens.value == 0
+    assert tokens.total_tokens.value == 1800
+    assert result.usage.turns.value == 2
+    assert result.usage.turns.note == "model calls"
+    assert not result.usage.cost.is_available
+    assert not result.reported_model.is_available
+    assert result.raw["response"] == "Mock answer: done."
+    assert result.raw["projection"]["contextWindow"] == 200000
+    # Login, config write, agent run, cleanup: in that order.
+    login, write, agent, cleanup = runner.calls
+    script = " ".join(login["command"])
+    # The key is piped from the endpoint's variable: never in argv.
+    assert 'printf %s "$K" | xkcode auth login' in script
+    assert "--provider custom --name bench" in script
+    assert "--base-url https://gateway.example.com/v1" in script
+    assert "--api-key-stdin" in script
+    assert login["env"] == {"XKCODE_DATA_BASE_DIR": "/tmp/aicsbench-xkcode-t1"}
+    payload = json.loads(write["env"]["AICSBENCH_XKCODE_PROVIDER_CONFIG"])
+    assert payload["config"]["defaultModelSelection"]["modelId"] == "deepseek-v4.1-flash"
+    assert write["command"][4] == "/tmp/aicsbench-xkcode-t1/.xkcode/v2"
+    assert agent["env"] == {"XKCODE_DATA_BASE_DIR": "/tmp/aicsbench-xkcode-t1"}
+    assert cleanup["command"] == ["rm", "-rf", "/tmp/aicsbench-xkcode-t1"]
+    # The stored command hides the prompt.
+    assert "<prompt>" in result.command and "Build the API" not in " ".join(result.command)
+
+
+def test_xkcode_login_failure_names_the_models_requirement(tmp_path: Path) -> None:
+    class NoGatewayRunner(XkcodeRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+            if list(command)[:2] == ["sh", "-c"] and not kw.get("stdout_path"):
+                self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+                return CommandResult(
+                    command=list(command),
+                    exit_code=1,
+                    stdout="",
+                    stderr=(
+                        "Checking the bench key...\n"
+                        "Error: Network error while contacting bench at gateway.example.com "
+                        "(ENOTFOUND). Check your connection.\n"
+                    ),
+                    duration_seconds=0.0,
+                )
+            return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+    runner = NoGatewayRunner("")
+    result = XKcodeAdapter().run(xkcode_task(tmp_path), runner)
+    assert not result.succeeded
+    assert result.exit_code is None
+    assert not result.rate_limit_events
+    # The CLI validates the key against GET <base>/models at login, so the
+    # error says what the gateway must serve.
+    assert result.error and "auth login failed" in result.error
+    assert "gateway.example.com/v1/models" in result.error
+    assert "ENOTFOUND" in result.error
+    # The agent was never started.
+    assert len(runner.calls) == 1
+
+
+def test_xkcode_config_write_failure_skips_the_run(tmp_path: Path) -> None:
+    class ReadOnlyRunner(XkcodeRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+            env = kw.get("env") or {}
+            if list(command)[:2] == ["sh", "-c"] and any(k.startswith("AICSBENCH_") for k in env):
+                self.calls.append({"command": list(command), "timeout": timeout_seconds, **kw})
+                return CommandResult(
+                    command=list(command),
+                    exit_code=1,
+                    stdout="",
+                    stderr="Read-only file system",
+                    duration_seconds=0.0,
+                )
+            return super().run(command, timeout_seconds=timeout_seconds, **kw)
+
+    runner = ReadOnlyRunner("")
+    result = XKcodeAdapter().run(xkcode_task(tmp_path), runner)
+    assert not result.succeeded
+    assert result.exit_code is None
+    assert result.error and "could not write" in result.error
+    # Login ran; the agent never started.
+    assert len(runner.calls) == 2
+
+
+def test_xkcode_auth_error_is_not_a_rate_limit(tmp_path: Path) -> None:
+    # A rejected key exits 1 with an empty stdout; the CLI's own dump on stderr
+    # is the only signal, and it is not a limit.
+    runner = XkcodeRunner(
+        "", exit_code=1, stderr=(SAMPLES / "xkcode_auth_error.stderr.txt").read_text()
+    )
+    result = XKcodeAdapter().run(xkcode_task(tmp_path), runner)
+    assert not result.succeeded and result.reported_failure
+    assert not result.stopped_by_rate_limit
+    assert result.error == "xkcode did not report a response"
+    for metric in (
+        result.usage.tokens.input_tokens,
+        result.usage.tokens.output_tokens,
+        result.usage.tokens.total_tokens,
+    ):
+        assert not metric.is_available
+    assert not result.reported_model.is_available
+
+
+def test_xkcode_rate_limit_is_fatal_and_reported_from_stderr(tmp_path: Path) -> None:
+    # The CLI retries a 429 with backoff without giving up, so the run dies on
+    # the trial's timeout; the status and body in its stderr mark the limit.
+    runner = XkcodeRunner(
+        "",
+        exit_code=1,
+        stderr=(SAMPLES / "xkcode_rate_limit.stderr.txt").read_text(),
+    )
+    result = XKcodeAdapter().run(xkcode_task(tmp_path), runner)
+    assert not result.succeeded and result.reported_failure
+    assert result.stopped_by_rate_limit
+    messages = " ".join(event.message for event in result.rate_limit_events)
+    assert "429" in messages and "rate limit exceeded" in messages
+    assert not result.usage.tokens.input_tokens.is_available
+
+
+def test_xkcode_exit_zero_without_a_response_fails_the_run(tmp_path: Path) -> None:
+    # A stdout without a JSON response object is a failed run, whatever the
+    # exit code: there is nothing to report but the CLI's stderr.
+    for stdout in ("", "not json at all\n", '{"usage": {"inputTokens": 5}}'):
+        result = XKcodeAdapter().run(xkcode_task(tmp_path), XkcodeRunner(stdout))
+        assert not result.succeeded
+        assert result.error == "xkcode did not report a response"
+
+
+def test_xkcode_takes_no_options() -> None:
+    XKcodeAdapter().validate_options({})
+    with pytest.raises(ValueError, match="takes no options"):
+        XKcodeAdapter().validate_options({"max_steps": 10})

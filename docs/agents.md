@@ -7,12 +7,13 @@ checked against the official docs and against the pinned CLI itself (`--help`
 and its output) on 2026-11-13 (Amp on 2026-11-21, `agy` on 2026-11-22; GitHub
 Copilot CLI, Kilo CLI, Cursor CLI, Pi, Qwen Code and Goose on 2026-12-05;
 Grok Build, Junie, Trae Agent, CodeBuddy, Mistral Vibe, mini-SWE-agent and Cline on
-2026-12-06). Bumping a version means re-checking this page.
+2026-12-06; xKCode on 2026-12-12). Bumping a version means re-checking this
+page.
 
 In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `grok`, `pi`, `qwen`,
 `goose`, `vibe`, `mini`, `cline`, `dsh`, `kimi`, `continue`, `aider`, `junie`,
-`trae`, `codebuddy`) is the
+`trae`, `codebuddy`, `xkcode`) is the
 **harness**, and its pinned CLI version is the **harness version**.
 
 | | Claude Code | Codex CLI | OpenCode | Amp |
@@ -74,6 +75,16 @@ In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 | Reasoning effort | `--thinking <level>` | none | `--thinking none\|low\|medium\|high\|xhigh` |
 | Output | JSONL stream plus `export.json` per run | trajectory JSON | JSONL events, terminal `run_result` |
 | Updates off | pinned install; `VIBE_DISABLE_UPDATE_CHECK=1` | pinned install; `MSWEA_CONFIGURED=true` | pinned npm install; `CLINE_NO_INTERACTIVE=1` |
+
+| | xKCode |
+| --- | --- |
+| Adapter name | `xkcode` |
+| Pinned version | `@xkiro/code@2.5.2` |
+| Command | `xkcode --json --mode yolo --disallowed-tools "Agent WebFetch Skill mcp__node_repl__js" --cwd <workdir> -p <prompt>` |
+| Model | `defaultModelSelection.modelId` in a generated `provider_config.json` (the CLI has no `--model`) |
+| Reasoning effort | none (a custom model has no reasoning field) |
+| Output | one JSON object |
+| Updates off | pinned npm install; `XKCODE_DISABLE_TELEMETRY=1`, `XKCODE_DISABLE_ERROR_REPORTING=1` |
 
 **Protocol selection is explicit, per harness.** With a custom endpoint the
 adapter requires the wire protocol instead of guessing from the model name:
@@ -142,6 +153,15 @@ network with its services and can make outbound HTTPS requests.
 | Turns | `steps` from the export | model calls with a recorded response | `iterations` |
 | Model actually used | the configured alias only | the response's `model` | the terminal result's `model` |
 | Usage / rate limits | terminal `outcome`/`stop_reason` and `error` | terminal `exit_status`, stderr | `finishReason`, `error` events, stderr |
+
+| Metric | xKCode |
+| --- | --- |
+| Input / cached / output tokens | yes, from `usage` (input already includes cached) |
+| Reasoning tokens | yes (`reasoningTokens`) |
+| Cost | **unavailable** |
+| Turns | model calls (`modelRequestCount`) |
+| Model actually used | **unavailable**: the output does not name the model; the run used the generated config's selection |
+| Usage / rate limits | exit 1 with the provider error on stderr; a 429 retries indefinitely, so a limit surfaces as the trial timeout with the status on stderr |
 
 Notes:
 
@@ -824,6 +844,54 @@ end against a mock gateway, but it is not a path the CLI's auth command can
 create. `totalCost` is Cline's own estimate, not a gateway bill, so cost is
 unavailable; `aggregateUsage` repeats `usage` and is never added on top.
 
+## xKCode
+
+Select `xkcode` with an `endpoint` and an explicit model. xKiro is the gateway;
+xKCode is the coding agent, and its CLI speaks xKiro's own API by default, which
+is an interactive browser sign-in a trial container cannot complete. The adapter
+is therefore **endpoint-only**: there is no subscription path at all. The trial
+image installs `@xkiro/code@2.5.2` and runs `xkcode --json --mode yolo
+--disallowed-tools "Agent WebFetch Skill mcp__node_repl__js" --cwd <workdir>
+-p <prompt>`; a run prints one JSON object whose `response` is the agent's final
+message and whose `usage` counts the whole run.
+
+**Custom endpoint.** The adapter logs a provider in non-interactively first:
+`xkcode auth login --provider custom --name bench --base-url <url>
+--api-key-stdin`, with the key piped from the endpoint's own variable, so the
+value never appears in argv or in a stored command line. The login **validates
+the key against `GET <base_url>/models`** before storing it encrypted, so the
+gateway must serve the models list; a login that cannot reach it exits 1 with
+an empty stdout, and the adapter's error names the URL that was checked. The
+model is then selected in a generated
+`<data>/.xkcode/v2/provider_config.json`: the CLI has no `--model` flag and
+otherwise picks the **first** model of the `/models` list. That file must carry
+its full canonical shape, empty rule arrays included - the CLI silently
+discards a file that omits `providerConfigRules` or `modelConfigRules`, and
+with it the selection. Verified against the pinned build: a run with the
+generated config answered with the selected model, not the list's first.
+
+`XKCODE_DATA_BASE_DIR` moves all xkcode state (the encrypted key store, the
+session database, the generated config), so the adapter points it at a
+per-trial directory and removes the directory after the run; nothing survives a
+trial and the user's own `~/.xkcode` is never touched.
+
+The request wire is OpenAI Chat Completions only (`POST
+<base_url>/chat/completions`): a custom provider has no Anthropic or Responses
+option at this pin, so an endpoint's `wire_api` must be `chat`. The output does
+not name the model that served the run, so the reported model is unavailable
+(the run used the generated selection). Cost is unavailable. `inputTokens`
+**already includes** the cached input (a gateway that charged 780 input of which
+260 cached per request was reported as 1560 input with 520 cache reads), so the
+cache buckets are recorded as "of which cached" and never added on top.
+`modelRequestCount` is the turns figure, noted as model calls.
+
+**Rate limits can look like a timeout.** Against a 429 endpoint the pinned
+build retried with backoff for more than 150 s without writing to stdout and
+without a retry-count knob; the run dies on the trial's timeout with the status
+and body on stderr, which is what the adapter reports as the limit. A rejected
+key (401) exits 1 with an empty stdout, and the provider error dump on stderr
+fails the trial as an agent error.
+
 ## Not yet supported
 
 - MCP servers (`best_ecosystem` tooling). Claude Code runs with
@@ -883,6 +951,12 @@ unavailable; `aggregateUsage` repeats `usage` and is never added on top.
   only.
 - Cline's Anthropic provider cannot be created with `cline auth --baseurl` at
   this pin; the adapter writes the profile directly (see above).
+- xKCode's xKiro sign-in is an interactive browser flow with no headless
+  credential path, so the adapter is endpoint-only (see above). Its 429 retry
+  has no knob, so a persistent limit surfaces as the trial timeout; the
+  generated provider config is the CLI's only model-selection mechanism, and a
+  file with the wrong shape is silently ignored. Reasoning effort is not
+  supported for a custom model.
 - Checking credentials before a trial: it would cost a model call, so a bad
   credential shows up as an `agent_error` on the first trial.
 
@@ -981,3 +1055,34 @@ are not a live `url-shortener-api` trial on a real gateway, and the image-layer
 builds were not run here (the Vibe installer recipe and the mini install
 commands were executed on the host with writable install roots; the mini
 probe is `mini --help`, since the CLI has no `--version`).
+
+**xKCode 2.5.2** was installed on the host at that exact version (npm
+`@xkiro/code@2.5.2`, Linux x64) and run through the adapter against the same
+local mock gateway, with a per-trial data directory under a fresh parent so no
+earlier login was reachable:
+
+- **Login and model selection.** `auth login --api-key-stdin` validated the key
+  against `GET /v1/models` (the gateway's log shows the Bearer key) and stored
+  it encrypted. A run with the generated `provider_config.json` answered with
+  the **selected** model - the gateway log shows the request naming
+  `deepseek-v4.1-flash`, the second entry of its `/models` list, not the first.
+- **Headless tool loop.** `xkcode --json --mode yolo --disallowed-tools "Agent
+  WebFetch Skill mcp__node_repl__js" --cwd <dir> -p <prompt>` wrote `PROBE.txt`
+  through its own tool, exited 0, and printed one JSON object. The gateway
+  served 780 input (260 cached) per request and the CLI reported 1560 input /
+  520 cache read / 240 output / 1800 total over 2 model calls, with a
+  `projection.contextWindow` of 200000 - so its `inputTokens` already includes
+  the cached input and the adapter does not add it back. The 401 path exited 1
+  with an empty stdout and the provider error on stderr; the 429 path was
+  still retrying after 150 s with no stdout, and the trial timeout ended it
+  with the status and body on stderr (kept as the `xkcode_rate_limit` fixture).
+- **Tool trimming.** `--disallowed-tools` removed the subagent, web-search,
+  web-fetch and skill tools plus the one builtin MCP tool: the request's tool
+  list went from 25 to 21, and no MCP tool reached the model.
+
+What this does not cover: Docker image builds (no Docker daemon is available
+in the development environment, so the image-layer recipe was checked by
+installing the same pinned npm package on the host) and a live
+`url-shortener-api` smoke trial (no gateway credentials were available, so no
+real account or provider egress was exercised). The wire, the flags and the
+output were checked against the pinned CLI itself, not only the docs.
