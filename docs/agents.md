@@ -962,8 +962,18 @@ fails the trial as an agent error.
   only.
 - Cline's Anthropic provider cannot be created with `cline auth --baseurl` at
   this pin; the adapter writes the profile directly (see above).
-- xKCode's xKiro sign-in is an interactive browser flow with no headless
-  credential path, so the adapter is endpoint-only (see above). Its 429 retry
+- xKCode's xKiro sign-in is the only plan-quota path (a dashboard or
+  environment xKiro key is wallet-billed and cannot serve the xKCode-only
+  models), and each approval needs a human in a browser:
+  `auth login --provider xkiro --no-browser` runs headlessly and prints the
+  login code and the approval URL, but nothing completes the approval
+  non-interactively. The sign-in key is long-lived, and its store would be
+  reusable across fresh containers - the store relocates with
+  `XKCODE_DATA_BASE_DIR` and its cipher key is derived only from
+  `platform:homedir:username`, not from the host - but both behaviors are
+  undocumented, a HOME/user mismatch silently reads as "No providers
+  connected", and no xKiro account was available to verify plan billing end
+  to end, so the adapter stays endpoint-only (see above). Its 429 retry
   has no knob, so a persistent limit surfaces as the trial timeout; the
   generated provider config is the CLI's only model-selection mechanism, and a
   file with the wrong shape is silently ignored. Reasoning effort is not
@@ -1096,6 +1106,23 @@ earlier login was reachable:
   `libatomic1`, and the layer's generated Dockerfile and skip-probe cover it.
   The rerun is the maintainer's, since no Docker daemon exists in the
   development environment.
+- **Sign-in store (subscription investigation; no xKiro account was
+  available, so the sign-in was observed, not approved).** The device flow
+  starts without a terminal: `auth login --provider xkiro --no-browser`
+  printed the login code and the approval URL and polled until killed, while
+  plain `auth login --no-browser` in a pipe refuses to start ("No terminal
+  for interactive login"). The key store is a flat `credentials.json` of
+  `enc:v1:` values, AES-256-GCM keyed by the SHA-256 of
+  `zcode-credential-fallback:<platform>:<homedir>:<username>` - a stored mock
+  login decrypted with exactly that string and nothing host-specific - so the
+  store follows the user profile, not the machine: relocated under
+  `XKCODE_DATA_BASE_DIR` it still decrypts under the same HOME, and under a
+  different HOME it reads as "No providers connected" with no error. The
+  binary honors an undocumented `ZCODE_CREDENTIAL_SECRET` that pins the
+  cipher key (verified by decrypting a store written with it); the rebranded
+  `XKCODE_CREDENTIAL_SECRET` is ignored. Plan billing remains a documented
+  claim, not an exercised one: the sign-in key draws "the same plan allowance
+  ... as the API" and the xKCode-only models run only with it.
 
 What this does not cover: Docker image builds (no Docker daemon is available
 in the development environment, so the image-layer recipe was checked by
