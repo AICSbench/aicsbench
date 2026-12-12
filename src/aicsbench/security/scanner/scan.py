@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -128,12 +129,11 @@ def _discover_git_diff_paths(
             git_head_ref,
         ),
         capture_output=True,
-        text=True,
         check=False,
     )
     if proc.returncode != 0:
         return None
-    return [name for name in proc.stdout.split("\0") if name]
+    return [os.fsdecode(name) for name in proc.stdout.split(b"\0") if name]
 
 
 def materialize_git_diff(

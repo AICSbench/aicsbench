@@ -546,6 +546,7 @@ def test_doc_render_html_and_org_export_json_csv(client: httpx.Client) -> None:
     assert len(rows) == 2
     assert rows[0]["id"] == str(d1["id"])
     assert rows[0]["title"] == "Architecture Overview"
+    assert rows[0]["content"] == "Service runs on port 8000"
     assert rows[0]["tags"] == "arch;core"
     assert rows[1]["id"] == str(d2["id"])
 
