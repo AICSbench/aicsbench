@@ -71,6 +71,7 @@ class FakeAdapter(AgentAdapter):
         )
         return AgentRunResult(
             exit_code=res.exit_code,
+            timed_out=res.timed_out,
             started_at=start,
             finished_at=datetime.now(timezone.utc),
             stdout_path=stdout,
@@ -146,6 +147,7 @@ class FakeEnvironment(ExecutionEnvironment):
         junit: str | None = JUNIT_ALL_PASS,
         agent_stderr: str = "",
         agent_exit: int = 0,
+        agent_timed_out: bool = False,
         fail_on: str | None = None,
         probe_results: dict[str, CommandResult] | None = None,
         probe_raises: dict[str, Exception] | None = None,
@@ -155,6 +157,7 @@ class FakeEnvironment(ExecutionEnvironment):
         self.tester_exit = 0
         self.agent_stderr = agent_stderr
         self.agent_exit = agent_exit
+        self.agent_timed_out = agent_timed_out
         self.fail_on = fail_on
         # Canned results for version probes, keyed by the command's last element.
         self.probe_results = probe_results or {}
@@ -221,6 +224,7 @@ class FakeEnvironment(ExecutionEnvironment):
         if canned is not None:
             return canned
         out, err, code = "", "", 0
+        timed_out = False
         script = cmd[-1] if cmd[:2] == ["sh", "-c"] else ""
         if "rev-parse HEAD" in script:
             out = "abc123\n"
@@ -231,12 +235,20 @@ class FakeEnvironment(ExecutionEnvironment):
                 out = "fake 1.0.0\n"
             else:
                 err, code = self.agent_stderr, self.agent_exit
+                timed_out = self.agent_timed_out
+                if timed_out:
+                    code = None
         for path, text in ((stdout_path, out), (stderr_path, err)):
             if path is not None:
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text)
         return CommandResult(
-            command=cmd, exit_code=code, stdout=out, stderr=err, duration_seconds=0.01
+            command=cmd,
+            exit_code=code,
+            stdout=out,
+            stderr=err,
+            duration_seconds=0.01,
+            timed_out=timed_out,
         )
 
     def exec_detached(

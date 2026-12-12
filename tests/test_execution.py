@@ -739,6 +739,26 @@ def test_rate_limit_and_agent_error(env_settings: PlatformSettings) -> None:
     assert [r.error for r in errors] == ["agent exited with code 2"] * 2
 
 
+def test_rate_limited_timeout_classifies_as_rate_limited(env_settings: PlatformSettings) -> None:
+    # A CLI that retries a fatal 429 until the trial's clock ends the run
+    # (xKCode) yields a result with both flags set; the confirmed limit must
+    # win, or the run would neither pause nor retry the trial on resume.
+    env = FakeEnvironment(agent_stderr="usage limit reached", agent_timed_out=True)
+    o = build(env_settings, env)
+    summary = o.run(experiment())
+    assert summary.paused and summary.by_status == {"rate_limited": 1}
+    [r] = list(o.store.iter_trials())
+    assert r.status is TrialStatus.RATE_LIMITED and r.rate_limited
+    assert r.rate_limit_events[0].fatal
+
+    # An ordinary timeout, with no limit in the agent's output, stays a timeout.
+    o = build(env_settings, FakeEnvironment(agent_timed_out=True))
+    summary = o.run(experiment(), run_id="r-plain-timeout")
+    assert not summary.paused and summary.by_status == {"timed_out": 1}
+    [plain] = list(o.store.iter_trials(ResultFilter(run_id="r-plain-timeout")))
+    assert plain.status is TrialStatus.TIMED_OUT and not plain.rate_limited
+
+
 def test_in_band_agent_error_with_zero_exit_is_not_passed(
     env_settings: PlatformSettings,
 ) -> None:
