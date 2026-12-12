@@ -18,6 +18,7 @@ from aicsbench.pricing import LUNA_STANDARD, ModelPrice, default_catalog
 def _estimated_api_cost(trial: TrialResult) -> tuple[float, ModelPrice] | None:
     agent = trial.agent
     model = agent.resolve_model(agent.requested_model, agent.reported_model)
+    price: ModelPrice | None
     if (model or "").strip().lower() in {"gpt-6-luna", LUNA_STANDARD.model_id} and (
         agent.endpoint_host in {None, LUNA_STANDARD.endpoint_host}
     ):
