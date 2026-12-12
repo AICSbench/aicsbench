@@ -12,13 +12,18 @@ from typing import Any
 from aicsbench.comparison import ComparisonRow
 from aicsbench.models.enums import ComparisonDimension
 from aicsbench.models.results import TrialResult
-from aicsbench.pricing import ModelPrice, default_catalog
+from aicsbench.pricing import LUNA_STANDARD, ModelPrice, default_catalog
 
 
 def _estimated_api_cost(trial: TrialResult) -> tuple[float, ModelPrice] | None:
     agent = trial.agent
     model = agent.resolve_model(agent.requested_model, agent.reported_model)
-    price = default_catalog().lookup(model) if model else None
+    if (model or "").strip().lower() in {"gpt-6-luna", LUNA_STANDARD.model_id} and (
+        agent.endpoint_host in {None, LUNA_STANDARD.endpoint_host}
+    ):
+        price = LUNA_STANDARD
+    else:
+        price = default_catalog().lookup(model)
     tokens = trial.metrics.usage.tokens
     # OpenAI counts cache reads inside input and reasoning inside output. Older
     # Command Code reports follow its input convention without declaring a scheme.
@@ -30,6 +35,8 @@ def _estimated_api_cost(trial: TrialResult) -> tuple[float, ModelPrice] | None:
     elif pricing_scheme is None and agent.name == "commandcode":
         pricing_scheme = "openai"
     if price is None or pricing_scheme not in {"openai", "opencode"}:
+        return None
+    if agent.endpoint_host is not None and agent.endpoint_host != price.endpoint_host:
         return None
     prompt_rate, completion_rate = price.prompt, price.completion
     if prompt_rate is None or completion_rate is None:
@@ -251,9 +258,11 @@ def render_report(
             "Agent time uses passing trials without rate-limit events and an available timer. "
             "Median, min and max use the same eligible trials.",
             "Success rate includes all trials. Cost is n/a when unavailable.",
-            "Estimated API cost uses OpenRouter listed base prompt, completion and cache-read "
-            "rates from a dated snapshot as a fixed comparison baseline; it is not an official "
-            "vendor price or an actual bill. Route, time-of-day and context-length overrides, "
+            "Estimated API cost uses fixed base prompt, completion and cache-read rates, "
+            "not an actual bill. GPT-6 Luna uses OpenAI Standard short-context rates "
+            "(≤272K input per request) unless routed explicitly through OpenRouter. Other models "
+            "use a dated OpenRouter snapshot. Explicit endpoints require a matching rate card. "
+            "Route, time-of-day and context-length overrides, "
             "cache-write and separate internal-reasoning rates, and non-token fees are not "
             "applied. Totals include all priced trials, even failures; unpriced trials are not "
             "counted as zero.",

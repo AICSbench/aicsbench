@@ -28,6 +28,7 @@ from aicsbench.storage import JsonResultStore, ResultFilter
 from .test_storage import manifest, trial
 
 SNAPSHOT_TIME = "2026-11-21T11:37:56Z"
+LUNA_CARD = "openai/gpt-6-luna/standard-short-context@2026-11-21"
 
 
 @pytest.fixture(scope="module")
@@ -269,12 +270,14 @@ def test_cli_estimates_luna_cost_with_partial_coverage(tmp_path: Path) -> None:
     tokens.output_tokens = Metric[int].of(4_000, source)
     tokens.reasoning_tokens = Metric[int].of(2_000, source)
     store.save_trial(item)
-    for trial_id in ("no-cache-count", "custom-endpoint", "legacy-provider"):
+    for trial_id in ("no-cache-count", "custom-endpoint", "openai-endpoint", "legacy-provider"):
         other = item.model_copy(deep=True, update={"trial_id": trial_id})
         if trial_id == "no-cache-count":
             other.metrics.usage.tokens.cached_input_tokens = Metric[int].unavailable()
         elif trial_id == "custom-endpoint":
             other.agent.endpoint_host = "gateway.example"
+        elif trial_id == "openai-endpoint":
+            other.agent.endpoint_host = "api.openai.com"
         else:
             other.agent.provider = None
         store.save_trial(other)
@@ -287,22 +290,22 @@ def test_cli_estimates_luna_cost_with_partial_coverage(tmp_path: Path) -> None:
     assert rows["priced"]["estimated_api_cost_usd"] == pytest.approx(0.0048)
     assert rows["priced"]["estimated_api_cost_model_assumed"] is True
     assert rows["priced"]["cost_usd"] is None
+    assert rows["priced"]["estimated_api_cost_rate_card"] == LUNA_CARD
     assert (
-        rows["priced"]["estimated_api_cost_rate_card"]
-        == f"openrouter/openai/gpt-6-luna/base@{SNAPSHOT_TIME}"
-    )
-    assert (
-        rows["priced"]["estimated_api_cost_price_source"] == "https://openrouter.ai/api/v1/models"
+        rows["priced"]["estimated_api_cost_price_source"]
+        == "https://developers.openai.com/api/docs/pricing"
     )
     assert rows["no-cache-count"]["estimated_api_cost_usd"] is None
-    assert rows["custom-endpoint"]["estimated_api_cost_usd"] == pytest.approx(0.0048)
+    assert rows["custom-endpoint"]["estimated_api_cost_usd"] is None
+    assert rows["openai-endpoint"]["estimated_api_cost_usd"] == pytest.approx(0.0048)
+    assert rows["openai-endpoint"]["estimated_api_cost_rate_card"] == LUNA_CARD
     assert rows["legacy-provider"]["estimated_api_cost_usd"] == pytest.approx(0.0048)
 
     report = runner.invoke(app, [*args, "report", "--run", "r1", "--format", "json"])
     assert report.exit_code == 0, report.output
     row = json.loads(report.output)["groups"][0]
     assert row["estimated_api_cost_usd"] == pytest.approx(0.0144)
-    assert (row["estimated_api_cost_samples"], row["trials"]) == (3, 4)
+    assert (row["estimated_api_cost_samples"], row["trials"]) == (3, 5)
 
     alias = runner.invoke(
         app, [*args, "report", "--run", "r1", "--by", "harness_model", "--format", "json"]
@@ -341,10 +344,7 @@ def test_report_cost_per_pass_includes_priced_failures() -> None:
     assert group["estimated_api_cost_samples"] == 3
     assert group["estimated_api_cost_per_pass_usd"] == pytest.approx(0.30)
     assert group["estimated_api_cost_per_pass_partial"] is False
-    assert (
-        group["estimated_api_cost_rate_card"]
-        == f"openrouter/openai/gpt-6-luna/base@{SNAPSHOT_TIME}"
-    )
+    assert group["estimated_api_cost_rate_card"] == LUNA_CARD
     # Recorded cost keeps its own mean and sample count.
     assert (group["mean_cost_usd"], group["cost_samples"]) == (pytest.approx(0.12), 2)
 
@@ -615,11 +615,15 @@ def test_openrouter_lookup_uses_exact_ids_or_one_bare_id(pricing_snapshot: Catal
     assert ambiguous.lookup("a/shared").model_id == "a/shared"
 
 
-def test_openrouter_estimate_uses_base_rates_not_overrides() -> None:
+def test_estimate_uses_base_rates_not_overrides() -> None:
     # 300k input crosses GPT-6 Luna's 272k context override, which is not applied.
     luna = _priced_trial("gpt-6-luna", input_tokens=300_000, cached=0, output=1_000)
     row = json.loads(export_trials([luna], "jsonl"))
     assert row["estimated_api_cost_usd"] == pytest.approx(0.0305)
+    assert row["estimated_api_cost_rate_card"] == LUNA_CARD
+
+    luna.agent.endpoint_host = "openrouter.ai"
+    row = json.loads(export_trials([luna], "jsonl"))
     assert (
         row["estimated_api_cost_rate_card"] == f"openrouter/openai/gpt-6-luna/base@{SNAPSHOT_TIME}"
     )
@@ -664,16 +668,16 @@ def test_openrouter_estimate_rejects_unknown_ids_and_accounting() -> None:
     assert json.loads(export_trials([item], "jsonl"))["estimated_api_cost_usd"] is None
 
 
-def test_report_labels_openrouter_base_baseline() -> None:
+def test_report_labels_pricing_baseline() -> None:
     item = _priced_trial("gpt-6-luna", input_tokens=100_000, cached=80_000, output=4_000)
     rows = compare_trials([item], ComparisonDimension.STACK)
     report = render_report(rows, ComparisonDimension.STACK, "markdown", [item])
-    assert "OpenRouter listed base prompt, completion and cache-read rates" in report
-    assert "not an official vendor price or an actual bill" in report
+    assert "OpenAI Standard short-context rates" in report
+    assert "not an actual bill" in report
     assert "Route, time-of-day and context-length overrides" in report
     assert "non-token fees are not applied" in report
     assert "aliases are not guessed" in report
-    assert f"openrouter/openai/gpt-6-luna/base@{SNAPSHOT_TIME}" in report
+    assert LUNA_CARD in report
 
 
 def test_opencode_estimates_reasoning_at_the_output_rate() -> None:
