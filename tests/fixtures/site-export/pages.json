@@ -33,7 +33,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 1.0
+              "success_rate": 1.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             },
             {
               "value": "codex + gpt-6-luna",
@@ -46,7 +49,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": false,
-              "success_rate": 0.6666666666666666
+              "success_rate": 0.6666666666666666,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -120,7 +126,10 @@
                     "mean_cost_usd": null,
                     "cost_samples": 0,
                     "low_confidence": true,
-                    "success_rate": 1.0
+                    "success_rate": 1.0,
+                    "mean_security_score": null,
+                    "mean_security_raw_score": null,
+                    "security_samples": 0
                   }
                 ],
                 "overall": {
@@ -145,7 +154,10 @@
                     "mean_cost_usd": null,
                     "cost_samples": 0,
                     "low_confidence": false,
-                    "success_rate": 0.6666666666666666
+                    "success_rate": 0.6666666666666666,
+                    "mean_security_score": null,
+                    "mean_security_raw_score": null,
+                    "security_samples": 0
                   }
                 ],
                 "overall": {
@@ -220,7 +232,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 1.0
+              "success_rate": 1.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             },
             {
               "value": "codex + gpt-6-luna",
@@ -233,7 +248,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": false,
-              "success_rate": 0.6666666666666666
+              "success_rate": 0.6666666666666666,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -266,7 +284,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 1.0
+              "success_rate": 1.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -299,7 +320,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": false,
-              "success_rate": 0.6666666666666666
+              "success_rate": 0.6666666666666666,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -331,7 +355,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 0.0
+              "success_rate": 0.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -364,7 +391,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 0.0
+              "success_rate": 0.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -442,7 +472,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 1.0
+              "success_rate": 1.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -474,7 +507,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 1.0
+              "success_rate": 1.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -507,7 +543,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 1.0
+              "success_rate": 1.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -539,7 +578,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 0.0
+              "success_rate": 0.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -571,7 +613,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 0.0
+              "success_rate": 0.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -604,7 +649,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 0.0
+              "success_rate": 0.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -654,7 +702,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": false,
-              "success_rate": 0.6666666666666666
+              "success_rate": 0.6666666666666666,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -686,7 +737,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": false,
-              "success_rate": 0.6666666666666666
+              "success_rate": 0.6666666666666666,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -719,7 +773,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": false,
-              "success_rate": 0.6666666666666666
+              "success_rate": 0.6666666666666666,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -769,7 +826,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 1.0
+              "success_rate": 1.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -801,7 +861,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 1.0
+              "success_rate": 1.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -833,7 +896,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 0.0
+              "success_rate": 0.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -865,7 +931,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 0.0
+              "success_rate": 0.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -915,7 +984,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": false,
-              "success_rate": 0.6666666666666666
+              "success_rate": 0.6666666666666666,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -947,7 +1019,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": false,
-              "success_rate": 0.6666666666666666
+              "success_rate": 0.6666666666666666,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -996,7 +1071,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 1.0
+              "success_rate": 1.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             },
             {
               "value": "codex + gpt-6-luna",
@@ -1009,7 +1087,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": false,
-              "success_rate": 0.6666666666666666
+              "success_rate": 0.6666666666666666,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,
@@ -1058,7 +1139,10 @@
               "mean_cost_usd": null,
               "cost_samples": 0,
               "low_confidence": true,
-              "success_rate": 0.0
+              "success_rate": 0.0,
+              "mean_security_score": null,
+              "mean_security_raw_score": null,
+              "security_samples": 0
             }
           ],
           "refused": null,

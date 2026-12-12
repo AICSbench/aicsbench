@@ -33,7 +33,7 @@ from aicsbench.agents.trae import TraeAgentAdapter
 from aicsbench.cli.app import app
 from aicsbench.comparison import compare_trials
 from aicsbench.config import AgentSelection, EndpointConfig, ExperimentConfig, SpecCatalog
-from aicsbench.config.settings import PlatformSettings
+from aicsbench.config.settings import PlatformSettings, SecuritySettings
 from aicsbench.environment import CommandResult
 from aicsbench.errors import ConfigurationError
 from aicsbench.models import (
@@ -1013,6 +1013,7 @@ def env_settings(tmp_path: Path) -> PlatformSettings:
         stacks_dir=REPO_ROOT / "benchmarks" / "stacks",
         results_dir=tmp_path / "results",
         workspaces_dir=tmp_path / "workspaces",
+        security=SecuritySettings(sast_enabled=False),
     )
 
 

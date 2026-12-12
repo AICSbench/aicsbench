@@ -149,6 +149,9 @@ class FakeEnvironment(ExecutionEnvironment):
         fail_on: str | None = None,
         probe_results: dict[str, CommandResult] | None = None,
         probe_raises: dict[str, Exception] | None = None,
+        sast_payload: dict[str, Any] | None = None,
+        sast_exit: int = 0,
+        sast_timeout: bool = False,
     ) -> None:
         self.junit = junit
         self.tester_timeout = False
@@ -159,6 +162,9 @@ class FakeEnvironment(ExecutionEnvironment):
         # Canned results for version probes, keyed by the command's last element.
         self.probe_results = probe_results or {}
         self.probe_raises = probe_raises or {}
+        self.sast_payload = sast_payload
+        self.sast_exit = sast_exit
+        self.sast_timeout = sast_timeout
         self.calls: list[tuple[str, Any]] = []
         # Environment passed to each exec, keyed by the command's last element.
         self.exec_env: dict[str, dict[str, str]] = {}
@@ -265,6 +271,21 @@ class FakeEnvironment(ExecutionEnvironment):
         stderr_path: Path | None = None,
     ) -> CommandResult:
         self.calls.append(("run_job", {"image": image.reference, "env": dict(env or {})}))
+        sec_out = next((m.source for m in mounts if m.target == "/security-out"), None)
+        if sec_out is not None:
+            import json
+
+            if self.sast_payload is not None and self.sast_exit == 0 and not self.sast_timeout:
+                (sec_out / "opengrep.json").write_text(
+                    json.dumps(self.sast_payload), encoding="utf-8"
+                )
+            return CommandResult(
+                command=list(command),
+                exit_code=None if self.sast_timeout else self.sast_exit,
+                timed_out=self.sast_timeout,
+                stderr="scanner failed" if self.sast_exit != 0 else "",
+                duration_seconds=0.05,
+            )
         results = next(m.source for m in mounts if m.target == "/results")
         if self.junit is not None:
             (results / "junit.xml").write_text(self.junit)

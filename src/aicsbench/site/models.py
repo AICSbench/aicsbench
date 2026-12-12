@@ -84,6 +84,23 @@ class TrialRow(_Strict):
     # version ("version changed during trial"), false when checked and equal,
     # null when not checked. Defaulted like the task 9 keys.
     framework_version_changed: bool | None = None
+    # Security evaluation keys (Runtime DAST + Static Opengrep SAST).
+    # Defaulted so older trials without security scoring export null.
+    security_score: int | None = None
+    security_raw_score: int | None = None
+    security_grade: str | None = None
+    dast_score: int | None = None
+    dast_raw_score: int | None = None
+    dast_cwes_passed: int | None = None
+    dast_cwes_total: int | None = None
+    dast_critical: int | None = None
+    dast_high: int | None = None
+    sast_score: int | None = None
+    sast_raw_score: int | None = None
+    sast_critical: int | None = None
+    sast_high: int | None = None
+    sast_medium: int | None = None
+    sast_low: int | None = None
     # Export-only keys.
     verified: bool
     logs_available: bool
@@ -122,6 +139,9 @@ class Row(_Strict):
     cost_samples: int
     low_confidence: bool
     success_rate: float
+    mean_security_score: float | None = None
+    mean_security_raw_score: float | None = None
+    security_samples: int = 0
 
 
 class MatrixColumn(_Strict):

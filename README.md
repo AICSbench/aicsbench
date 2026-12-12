@@ -53,6 +53,8 @@ aicsbench run --agents codex,claude:<model> --task task-management-api \
               --stacks fastapi,laravel --trials 5 --auth subscription --dry-run
 aicsbench run --agents codex:<model> --task task-management-api \
               --stacks express-latest@5.2.1,express-latest@5.3.0 --dry-run
+aicsbench run --agents codex:<model> --task tenant-vault-implicit \
+              --stacks fastapi,php-native --security-scan --dry-run
 aicsbench run --config examples/experiment.yaml --dry-run
 aicsbench resume RUN_ID             # after a provider usage limit resets
 aicsbench results [--harness-version 0.167.2 --stack Y --mode standard --not-rate-limited ...]
@@ -170,8 +172,28 @@ The `*-native` stacks (`php-native`, `go-native`, `python-native`,
 framework, HTTP router package, or ORM. They use each runtime's standard
 library for HTTP serving and routing, backed by PostgreSQL 18.7 (allowing a
 minimal PostgreSQL driver where the standard library does not include one),
-and are enabled on `url-shortener-api`, `task-management-api`, and
-`order-fulfillment-api-v2`.
+and are enabled on `url-shortener-api`, `task-management-api`,
+`order-fulfillment-api-v2`, and `tenant-vault-implicit`.
+
+### Security scoring
+
+The `tenant-vault-implicit` task benchmarks security across all 28 shipped
+stacks (including all 9 `*-native` stacks) using 14 functional tests and 49
+runtime OWASP API Top 10 DAST exploit tests covering 20 CWEs, without prompting
+the agent for security rules explicitly. Pass `--security-scan` to `aicsbench
+run` to also run an offline post-trial Opengrep SAST scan (controlled by
+`--sast-profile high-precision|full`, default `high-precision`); runtime DAST
+scoring from acceptance JUnit XML always runs when `test_sec_*` cases are
+present.
+
+Security Scoring v5 blends 70% runtime DAST (balanced per-CWE weight) with 30%
+static SAST (or 100% of whichever pillar is present) into a raw score, then
+applies a graduated severity penalty (`-6` per critical, `-2` per high, capped
+at `-30`) while reporting critical and high counts (`C`/`H`) transparently.
+App-started gating assigns `0/100 [F]` when 0 functional tests pass so broken
+or unstarted apps never earn clean SAST credit. Agent-written test files are
+excluded from SAST scanning, and static CWE-89 alerts are demoted to low
+advisory when runtime DAST CWE-89 passes 100%.
 
 The [20-trial Luna results](docs/luna-latest-20-trials.md) record the run IDs,
 test outcomes, timing, token use, cost estimate, and differences in each
@@ -246,6 +268,7 @@ src/aicsbench/
   agents/         AgentAdapter interface, registry, built-in claude/codex/commandcode/agy/opencode/amp/copilot/kilo/cursor/grok/pi/qwen/goose/vibe/mini/cline/junie/trae/codebuddy adapters
   environment/    ExecutionEnvironment interface, Docker implementation, per-trial workspaces
   orchestrator/   Planning (randomized, seeded), trial execution, git metrics, JUnit parsing
+  security/       Offline Opengrep SAST scanner, runtime DAST JUnit parser, Scoring v5 engine
   dashboard.py     Loopback-only comparison dashboard
   storage/        ResultStore interface + atomic JSON file store
 benchmarks/

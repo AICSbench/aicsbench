@@ -192,6 +192,131 @@
         "note": null
       }
     },
+    "security": {
+      "scoring_version": null,
+      "sast_profile": null,
+      "score": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": "points",
+        "note": null
+      },
+      "raw_score": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": "points",
+        "note": null
+      },
+      "grade": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "cap_applied": null,
+      "dast_score": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": "points",
+        "note": null
+      },
+      "dast_raw_score": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": "points",
+        "note": null
+      },
+      "dast_tests_passed": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "dast_tests_total": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "dast_cwes_passed": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "dast_cwes_total": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "dast_critical": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "dast_high": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "sast_score": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": "points",
+        "note": null
+      },
+      "sast_raw_score": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": "points",
+        "note": null
+      },
+      "sast_critical": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "sast_high": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "sast_medium": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "sast_low": {
+        "value": null,
+        "availability": "unavailable",
+        "source": null,
+        "unit": null,
+        "note": null
+      },
+      "failed_cwes": []
+    },
     "provider_specific": {}
   },
   "workspace_git_commit": null,

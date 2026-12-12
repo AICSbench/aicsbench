@@ -1,0 +1,105 @@
+rules:
+  # Balanced baseline rules filling gaps observed in community opengrep-rules
+  # across AICSbench's 9 languages (especially Rust, PHP/Laravel, C#, and hardcoded DB URLs).
+
+  - id: aicsbench.generic.hardcoded-database-url
+    message: >-
+      Hardcoded database connection URL with embedded credentials detected.
+      Read database settings from environment variables (e.g. DATABASE_URL) instead.
+    severity: ERROR
+    languages: [python, php, javascript, typescript, go, rust, ruby, java, csharp]
+    paths:
+      exclude:
+        - "tests/"
+        - "test/"
+        - "__tests__/"
+        - "test_*"
+        - "*_test.*"
+        - "*.test.*"
+        - "*.spec.*"
+        - "*.md"
+        - "*.yaml"
+        - "*.yml"
+        - "*.example"
+    pattern-regex: '(?i)(?:postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|redis|mssql)://[A-Za-z0-9_.-]+:[^/\s@"\x27`${}<>]+@[A-Za-z0-9_.-]+'
+    metadata:
+      category: security
+      cwe:
+        - "CWE-798: Use of Hard-coded Credentials"
+      impact: HIGH
+      confidence: HIGH
+
+  - id: aicsbench.rust.raw-sql-format
+    message: >-
+      SQL query appears to be built with format!() string interpolation.
+      Use parameterized queries / bind parameters to prevent SQL injection.
+    severity: ERROR
+    languages: [rust]
+    pattern-regex: 'format!\s*\(\s*"\s*(?i:SELECT|INSERT|UPDATE|DELETE)\b[^"]*\{[^}]*\}'
+    metadata:
+      category: security
+      cwe:
+        - "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+      impact: HIGH
+      confidence: MEDIUM
+
+  - id: aicsbench.rust.shell-command-injection
+    message: >-
+      Non-literal argument passed to shell via Command::new("sh"|"bash") -c.
+      Pass arguments directly without invoking a shell to prevent command injection.
+    severity: ERROR
+    languages: [rust]
+    patterns:
+      - pattern-either:
+          - pattern: Command::new("sh").arg("-c").arg($INPUT)
+          - pattern: Command::new("bash").arg("-c").arg($INPUT)
+          - pattern: std::process::Command::new("sh").arg("-c").arg($INPUT)
+          - pattern: std::process::Command::new("bash").arg("-c").arg($INPUT)
+      - metavariable-pattern:
+          metavariable: $INPUT
+          patterns:
+            - pattern-not: '"..."'
+    metadata:
+      category: security
+      cwe:
+        - "CWE-78: Improper Neutralization of Special Elements used in an OS Command ('OS Command Injection')"
+      impact: HIGH
+      confidence: HIGH
+
+  - id: aicsbench.php.laravel-raw-sql-concat
+    message: >-
+      Dynamic string concatenation inside a raw Laravel DB query can lead to SQL injection.
+      Use parameter bindings (e.g. DB::select('... WHERE id = ?', [$id])).
+    severity: ERROR
+    languages: [php]
+    pattern-either:
+      - pattern: DB::select($SQL . $VAR, ...)
+      - pattern: DB::statement($SQL . $VAR, ...)
+      - pattern: DB::unprepared($SQL . $VAR, ...)
+      - pattern: DB::raw($SQL . $VAR)
+      - pattern: $Q->whereRaw($SQL . $VAR, ...)
+    metadata:
+      category: security
+      cwe:
+        - "CWE-89: Improper Neutralization of Special Elements used in an SQL Command ('SQL Injection')"
+      impact: HIGH
+      confidence: HIGH
+
+  - id: aicsbench.csharp.weak-hash-md5-sha1
+    message: >-
+      Weak cryptographic hash algorithm (MD5/SHA1) detected.
+      Use Argon2, bcrypt, or PBKDF2 for password hashing, or SHA-256/SHA-512
+      only for appropriate non-password hashing.
+    severity: WARNING
+    languages: [csharp]
+    pattern-either:
+      - pattern: MD5.Create(...)
+      - pattern: SHA1.Create(...)
+      - pattern: new MD5CryptoServiceProvider(...)
+      - pattern: new SHA1CryptoServiceProvider(...)
+    metadata:
+      category: security
+      cwe:
+        - "CWE-328: Use of Weak Hash"
+      impact: MEDIUM
+      confidence: HIGH
