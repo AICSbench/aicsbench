@@ -4,10 +4,8 @@ The catalog is a dated snapshot of ``https://openrouter.ai/api/v1/models`` so
 ``report`` and ``export`` work without the network. Refresh it with
 ``python scripts/refresh_openrouter_models.py``.
 
-Only OpenRouter's listed base prompt, completion and cache-read token rates are
-used. They are a fixed comparison baseline, not an official vendor price or an
-actual bill: route, time-of-day and context-length overrides, cache-write and
-separate internal-reasoning rates, and non-token fees are not applied.
+The CLI also bundles an OpenAI Standard short-context rate card for GPT-6 Luna.
+Estimates are a fixed comparison baseline, not an actual bill.
 """
 
 from __future__ import annotations
@@ -58,16 +56,32 @@ class ModelPrice:
     cache_read: float | None
     retrieved_at: str
     source: str = SOURCE
+    endpoint_host: str = "openrouter.ai"
+    tier: str | None = None
 
     @property
     def label(self) -> str:
         """A stable, explicit rate-card label for reports and exports."""
+        if self.tier is not None:
+            return f"{self.model_id}/{self.tier}@{self.retrieved_at}"
         return f"openrouter/{self.model_id}/base@{self.retrieved_at}"
 
     @property
     def is_priceable(self) -> bool:
         """True when the entry has the base input and output rates we require."""
         return self.prompt is not None and self.completion is not None
+
+
+LUNA_STANDARD = ModelPrice(
+    model_id="openai/gpt-6-luna",
+    prompt=0.10 / 1_000_000,
+    completion=0.50 / 1_000_000,
+    cache_read=0.01 / 1_000_000,
+    retrieved_at="2026-11-21",
+    source="https://developers.openai.com/api/docs/pricing",
+    endpoint_host="api.openai.com",
+    tier="standard-short-context",
+)
 
 
 @dataclass(frozen=True)

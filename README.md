@@ -78,17 +78,19 @@ column per task (newest version, or `<id>@<version>`), each exactly the
 single-task comparison, plus an overall success rate, coverage and mean rank
 per row.
 
-`report` and `export` estimate API-equivalent cost from the newest bundled,
-dated OpenRouter catalog snapshot in `src/aicsbench/pricing/`, so they work
-offline. The estimate uses OpenRouter's listed base prompt, completion and
-cache-read token rates as a fixed comparison baseline, not an official vendor
-price or an actual bill. Route, time-of-day and context-length overrides,
-cache-write and separate internal-reasoning rates, and non-token fees are not
-applied. The estimate is separate from reported cost and is unavailable when
-the exact model ID (or an unambiguous bare ID), a base rate, or the token counts
-are unknown, or when the harness's token accounting is unsupported. Exact IDs
-and variants are priced separately (for example `:batch` and `-1017`); aliases
-are not guessed. Grouped reports also show estimated API cost per pass: the
+`report` and `export` estimate API-equivalent cost offline using fixed prompt,
+completion and cache-read rates. GPT-6 Luna uses OpenAI Standard short-context
+rates (up to 272K input tokens per request) unless explicitly routed through
+OpenRouter. Other models use the newest bundled OpenRouter snapshot. An explicit
+endpoint must match the rate card's host; otherwise the estimate is unavailable.
+These estimates are a comparison baseline, not a bill. Route, time-of-day and
+context-length overrides, cache-write and separate internal-reasoning rates,
+and non-token fees are not applied. The estimate is separate from reported cost
+and is unavailable when the exact model ID (or an unambiguous bare ID), a base
+rate, or the token counts are unknown, or when the harness's token accounting
+is unsupported. Exact IDs and variants are priced separately (for example
+`:batch` and `-1017`); aliases are not guessed. Grouped reports also show
+estimated API cost per pass: the
 estimated cost of all priced trials, including failures, divided by every pass.
 It is n/a when there is no pass or no priced trial, and marked partial when some
 trials are unpriced. Refresh the snapshot from the public Models API with
