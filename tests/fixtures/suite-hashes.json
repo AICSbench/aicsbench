@@ -2,6 +2,6 @@
   "order-fulfillment-api-v2@1": "14ee167b1b49c1843438579346edb47d9190e3d3f58edaedbf406f3a3ca238b6",
   "order-fulfillment-api@1": "5397106d7d5ef5bbebfb782b22ebea7ee4da0307714fe4de89a37d454170a78e",
   "task-management-api@2": "bdb9517ac7138804403bef6c0ea36941de29d5cb1fb51a33448f6360c556d20b",
-  "tenant-vault-implicit@1": "38dc7f7a8c93a484d1d85b4b43e4f9ed457ba36b0827320a3dad8c391c8828a7",
+  "tenant-vault-implicit@1": "50fd988710a09047b6dac67e7b6d6ed1dedc1c78c19f1c2eaa19f459e2c67842",
   "url-shortener-api@1": "4211b9ba531c4fcb3be19ac093e48ef9589da2d43d4fc5ca5436432f9941be44"
 }
