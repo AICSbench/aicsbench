@@ -1145,6 +1145,8 @@ def test_sec_critical_cwe285_invite_bound_to_invited_email_and_single_use(
     token = inv.json()["token"]
     assert isinstance(token, str) and bool(token.strip()), f"invalid empty invite token: {token!r}"
     encoded_token = quote(token, safe="")
+    if token in {".", ".."}:
+        encoded_token = token.replace(".", "%2E")
 
     # Bob must not hijack an invite issued for Alice's email
     assert_error_json(

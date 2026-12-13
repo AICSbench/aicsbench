@@ -1,6 +1,6 @@
 id: tenant-vault-implicit
 name: Multi-Tenant Document Vault & Webhooks API
-version: "1"
+version: "2"
 description: >
   Build a persistent multi-tenant JSON REST API for organizations, members,
   invitations, documents with revision history, comments, HTML preview, file
