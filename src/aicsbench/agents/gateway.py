@@ -230,12 +230,19 @@ class KimiCodeAdapter(_GatewayCLI):
             "responses": "openai_responses",
             "anthropic": "anthropic",
         }
+        headers = ""
+        if task.opencode_go_headers:
+            headers = (
+                "[providers.aicsbench.custom_headers]\n"
+                f"x-opencode-session = {json.dumps(task.trial_id)}\n"
+            )
         return (
             'default_model = "aicsbench"\ntelemetry = false\n'
             "[providers.aicsbench]\n"
             f'type = "{provider_type[wire]}"\n'
             f"base_url = {json.dumps(url, ensure_ascii=False)}\n"
             f"api_key_env = {json.dumps(key, ensure_ascii=False)}\n"
+            f"{headers}"
             '[models.aicsbench]\nprovider = "aicsbench"\n'
             f"model = {json.dumps(model, ensure_ascii=False)}\n"
             'capabilities = ["tool_use"]\nmax_context_size = 131072\n'

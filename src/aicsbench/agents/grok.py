@@ -80,6 +80,7 @@ from aicsbench.models.metrics import Metric, TokenUsage, UsageMetrics
 GROK_VERSION = "1.0.104"
 """Pinned Grok Build release, installed from xAI's published Linux binaries."""
 
+GROK_OPENCODE_SESSION_ENV = "AICSBENCH_OPENCODE_SESSION"
 GROK_ANTHROPIC_VERSION_ENV = "AICSBENCH_GROK_ANTHROPIC_VERSION"
 """Env var holding the ``anthropic-version`` header value for the Messages backend.
 
@@ -250,6 +251,8 @@ class GrokAdapter(CliAgentAdapter):
             env[GROK_ANTHROPIC_VERSION_ENV] = str(
                 self.options.get("anthropic_version", _DEFAULT_ANTHROPIC_VERSION)
             )
+            if task.opencode_go_headers:
+                env[GROK_OPENCODE_SESSION_ENV] = task.trial_id
         return env
 
     def _backend(self) -> str:
@@ -282,6 +285,12 @@ class GrokAdapter(CliAgentAdapter):
                 "x-api-key": endpoint.api_key_env,
                 "anthropic-version": GROK_ANTHROPIC_VERSION_ENV,
             }
+            if task.opencode_go_headers:
+                entry["env_http_headers"]["x-opencode-session"] = GROK_OPENCODE_SESSION_ENV
+                # Grok appends /messages, not /v1/messages.
+                base_url = endpoint.base_url.rstrip("/")
+                if base_url.endswith("/anthropic"):
+                    entry["base_url"] = base_url + "/v1"
         if task.reasoning_effort:
             # The request carries reasoning_effort only for a model that
             # declares it; otherwise the CLI drops the flag.
