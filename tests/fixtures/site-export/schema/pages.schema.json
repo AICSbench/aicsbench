@@ -220,6 +220,17 @@
           },
           "title": "Links",
           "type": "array"
+        },
+        "reproduce": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Reproduce"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -232,6 +243,39 @@
         "links"
       ],
       "title": "Page",
+      "type": "object"
+    },
+    "Reproduce": {
+      "additionalProperties": false,
+      "description": "A run page's \"Reproduce this run\" block (AICSbench/web#30).\n\nThe site renders ``text`` as is and copies it; it builds nothing.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "command",
+            "config",
+            "gateway"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "text": {
+          "title": "Text",
+          "type": "string"
+        },
+        "notes": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Notes",
+          "type": "array"
+        }
+      },
+      "required": [
+        "kind",
+        "text",
+        "notes"
+      ],
+      "title": "Reproduce",
       "type": "object"
     },
     "Row": {

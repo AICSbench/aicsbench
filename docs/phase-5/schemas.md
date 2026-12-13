@@ -235,6 +235,19 @@ and these keys added only in the export:
 - `/runs/<run_id>/` pages have no sections; their trial rows are the
   `data/trials.json` rows with that `run_id`, and `params.bundle` is the
   bundle's folder in the data repository.
+- `/runs/<run_id>/` pages also carry `reproduce`: `{"kind", "text",
+  "notes"}`, built by `site/reproduce.py` from the bundle (AICSbench/web#30).
+  `text` is the copyable block: two `#` lines naming the run, platform,
+  harness versions, task version and suite hash, then an `uvx aicsbench run`
+  command with one flag per line. `kind` is `command` when every recorded
+  setting has a flag (`--repairs`, `--parallel` and `--no-shuffle` only when
+  they differ from the defaults), `config` when one does not (the command
+  then runs the manifest's own `experiment` block with `--config`), and
+  `gateway` when an agent used a custom endpoint. `notes` say what the reader
+  supplies (credentials, a gateway) and what can drift (harness versions,
+  task version). A manifest without `agents` or `stacks` falls back to the
+  trials. Submitted values are shell-quoted and kept on one line. Other pages
+  have `reproduce: null`; the site builds nothing itself.
 - `rows` are the `comparison.ComparisonRow` fields in the site `Row` model plus
   `success_rate` (`passed / trials`), in the order `compare_trials` returns
   them. The CLI-only timing spread fields (`median_seconds`, `min_seconds`,
