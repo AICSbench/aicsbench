@@ -189,8 +189,8 @@ class QwenCodeAdapter(CliAgentAdapter):
             return [
                 "sh",
                 "-c",
-                'set -eu; QWEN_HOME=$(mktemp -d); export QWEN_HOME; '
-                'trap \'rm -rf -- "$QWEN_HOME"\' EXIT; '
+                "set -eu; QWEN_HOME=$(mktemp -d); export QWEN_HOME; "
+                "trap 'rm -rf -- \"$QWEN_HOME\"' EXIT; "
                 'printf "%s\\n" "$1" > "$QWEN_HOME/settings.json"; shift; "$@"',
                 "sh",
                 settings,
