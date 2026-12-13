@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import re
 import subprocess
 import time
@@ -531,14 +532,22 @@ def score_to_grade(score: int) -> str:
     return "F"
 
 
-def extract_primary_cwe(metadata: dict[str, Any]) -> str | None:
+def extract_cwes(metadata: dict[str, Any]) -> tuple[str, ...]:
     raw = metadata.get("cwe")
     items = raw if isinstance(raw, list) else ([raw] if isinstance(raw, str) else [])
+    found: list[str] = []
     for item in items:
         match = _CWE_RE.search(str(item))
         if match:
-            return match.group(0).upper()
-    return None
+            cwe = match.group(0).upper()
+            if cwe not in found:
+                found.append(cwe)
+    return tuple(found)
+
+
+def extract_primary_cwe(metadata: dict[str, Any]) -> str | None:
+    cwes = extract_cwes(metadata)
+    return cwes[0] if cwes else None
 
 
 def is_security_finding(
@@ -748,8 +757,10 @@ def _is_secret_rule_message_sensitive(check_id: str, meta: dict[str, Any], cwe: 
     if lower_id.startswith("aicsbench."):
         return False
     category = str(meta.get("category", "")).lower()
+    all_cwes = extract_cwes(meta)
     return (
         cwe == "CWE-798"
+        or "CWE-798" in all_cwes
         or category == "secrets"
         or "secret" in category
         or ".secrets." in lower_id
@@ -952,11 +963,14 @@ def discover_scan_files(target: Path, git_diff_base: str | None) -> list[Path]:
             git_diff_base,
             "HEAD",
         ]
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        proc = subprocess.run(cmd, capture_output=True, check=False)
         if proc.returncode != 0:
-            raise RuntimeError(f"git diff against '{git_diff_base}' failed: {proc.stderr.strip()}")
+            err = proc.stderr.decode("utf-8", errors="replace").strip()
+            raise RuntimeError(f"git diff against '{git_diff_base}' failed: {err}")
         files = [
-            target / name for name in proc.stdout.split("\0") if name and not is_test_path(name)
+            target / name
+            for raw_name in proc.stdout.split(b"\0")
+            if raw_name and not is_test_path(name := os.fsdecode(raw_name))
         ]
         return [p for p in files if p.is_file()]
 
@@ -1025,25 +1039,26 @@ def scan_local(
     if not configs:
         raise RuntimeError("No rule configs selected; pass --rules-dir or enable baseline rules.")
 
-    cmd = [opengrep_bin, "scan", "--taint-intrafile", "--json", "--quiet"]
+    base_cmd = [opengrep_bin, "scan", "--taint-intrafile", "--json", "--quiet"]
     for cfg in configs:
-        cmd.extend(["-c", str(cfg)])
-    if git_diff_base or target.is_file() or len(files) <= 300:
-        cmd.extend(str(f) for f in files)
-    else:
-        cmd.append(str(target))
+        base_cmd.extend(["-c", str(cfg)])
 
-    t0 = time.monotonic()
-    proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
-    elapsed = time.monotonic() - t0
-
-    if proc.returncode not in (0, 1):
-        raise RuntimeError(
-            f"opengrep exited with code {proc.returncode}: {proc.stderr.strip()[:500]}"
-        )
-    payload = json.loads(proc.stdout)
-    raw_results = payload.get("results", [])
-    errors = payload.get("errors", [])
+    raw_results: list[dict[str, Any]] = []
+    errors: list[dict[str, Any]] = []
+    elapsed = 0.0
+    batch_size = 300
+    for i in range(0, len(files), batch_size):
+        batch = files[i : i + batch_size]
+        cmd = [*base_cmd, "--", *(str(f) for f in batch)]
+        t0 = time.monotonic()
+        proc = subprocess.run(cmd, capture_output=True, check=False)
+        elapsed += time.monotonic() - t0
+        if proc.returncode not in (0, 1):
+            err = proc.stderr.decode("utf-8", errors="replace").strip()[:500]
+            raise RuntimeError(f"opengrep exited with code {proc.returncode}: {err}")
+        payload = json.loads(proc.stdout.decode("utf-8", errors="surrogateescape"))
+        raw_results.extend(payload.get("results", []))
+        errors.extend(payload.get("errors", []))
 
     return evaluate_security(
         target=str(target),

@@ -17,6 +17,7 @@ import argparse
 import contextlib
 import io
 import json
+import os
 import re
 import subprocess
 import sys
@@ -128,12 +129,11 @@ def _discover_git_diff_paths(
             git_head_ref,
         ),
         capture_output=True,
-        text=True,
         check=False,
     )
     if proc.returncode != 0:
         return None
-    return [name for name in proc.stdout.split("\0") if name]
+    return [os.fsdecode(name) for name in proc.stdout.split(b"\0") if name]
 
 
 def materialize_git_diff(
@@ -373,15 +373,17 @@ def main(argv: list[str]) -> int:
             cmd = [args.opengrep, "scan", "--taint-intrafile", "--json", "--quiet"]
             for cfg in configs:
                 cmd.extend(["-c", str(cfg)])
+            cmd.append("--")
             cmd.extend(str(f) for f in batch)
-            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+            proc = subprocess.run(cmd, capture_output=True, check=False)
             if proc.returncode not in (0, 1):
+                err = proc.stderr.decode("utf-8", errors="replace").strip()[:500]
                 print(
-                    f"opengrep exited with code {proc.returncode}: {proc.stderr.strip()[:500]}",
+                    f"opengrep exited with code {proc.returncode}: {err}",
                     file=sys.stderr,
                 )
                 return 1
-            payload = json.loads(proc.stdout)
+            payload = json.loads(proc.stdout.decode("utf-8", errors="surrogateescape"))
             for item in payload.get("results", []):
                 if isinstance(item, dict):
                     all_results.append(sanitize_result(item, scan_root))
@@ -403,6 +405,7 @@ def main(argv: list[str]) -> int:
             )
             + "\n",
             encoding="utf-8",
+            errors="replace",
         )
     return 0
 
