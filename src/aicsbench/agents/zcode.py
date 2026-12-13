@@ -43,13 +43,17 @@ class ZcodeAdapter(CliAgentAdapter):
         return AgentImageLayer(
             agent=self.name,
             cli_version=self.cli_version,
-            requires=["node"],
+            # The workspace install builds node-pty on slim Linux images.
+            requires=["node", "python3", "make", "g++"],
             node_version="24.14.0",
             install_commands=[
                 "set -e; export PATH=/opt/agent-node/bin:$PATH; "
                 f"git clone --depth 1 --branch {self.source_tag} "
                 "https://github.com/zai-org/ZCode.git /tmp/zcode-src; cd /tmp/zcode-src; "
                 "npm install -g --no-audit --no-fund pnpm@10.33.2; "
+                # The pinned Node distribution already ships the matching headers.
+                "if test -f /opt/agent-node/include/node/node.h; then "
+                "export npm_config_nodedir=/opt/agent-node; fi; "
                 "pnpm install --frozen-lockfile; pnpm --filter @zcode/cli... build; "
                 "dist=apps/zcode-cli/packages/cli/dist; mkdir -p /opt/zcode/provider; "
                 'cp "$dist/zcode.cjs" /opt/zcode/; '
