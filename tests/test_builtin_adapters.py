@@ -2639,16 +2639,25 @@ def test_grok_messages_backend_adds_anthropic_headers(tmp_path: Path) -> None:
     assert "x-opencode-session" not in headers
 
 
-@pytest.mark.parametrize("suffix", ["", "/v1"])
-def test_grok_opencode_go_messages_sends_trial_session(tmp_path: Path, suffix: str) -> None:
-    base_url = "https://opencode.ai/inference/go/anthropic"
+@pytest.mark.parametrize(
+    ("backend", "path", "expected_path"),
+    [
+        ("messages", "anthropic", "anthropic/v1"),
+        ("messages", "anthropic/v1", "anthropic/v1"),
+        ("chat_completions", "openai/v1", "openai/v1"),
+    ],
+)
+def test_grok_opencode_go_sends_trial_session(
+    tmp_path: Path, backend: str, path: str, expected_path: str
+) -> None:
+    base_url = "https://opencode.ai/inference/go/"
     endpoint = EndpointConfig(
-        provider="opencode-go", base_url=base_url + suffix, api_key_env="TEST_GATEWAY_KEY"
+        provider="opencode-go", base_url=base_url + path, api_key_env="TEST_GATEWAY_KEY"
     )
-    adapter = GrokAdapter({"api_backend": "messages"})
+    adapter = GrokAdapter({"api_backend": backend})
     trial = task(tmp_path, auth_mode=AuthMode.API_KEY, model="m", endpoint=endpoint)
     entry = tomllib.loads(adapter.config_toml(trial))["model"]["m"]
-    assert entry["base_url"] == base_url + "/v1"
+    assert entry["base_url"] == base_url + expected_path
     assert adapter.endpoint_env(trial)[entry["env_http_headers"]["x-opencode-session"]] == (
         trial.trial_id
     )
