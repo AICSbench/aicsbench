@@ -378,6 +378,11 @@ class ContinueAdapter(_SessionUsageCLI):
                         "apiBase": url,
                         "apiKey": "${{ secrets." + key + " }}",
                         "capabilities": ["tool_use"],
+                        **(
+                            {"requestOptions": {"headers": task.opencode_go_headers}}
+                            if task.opencode_go_headers
+                            else {}
+                        ),
                     }
                 ],
             }

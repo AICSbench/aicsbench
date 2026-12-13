@@ -123,6 +123,8 @@ class CopilotAdapter(CliAgentAdapter):
             "COPILOT_PROVIDER_WIRE_API": "completions",
             "COPILOT_PROVIDER_API_KEY_COMMAND": f"printenv {endpoint.api_key_env}",
         }
+        if task.opencode_go_headers:
+            env["COPILOT_PROVIDER_HEADERS"] = f"x-opencode-session: {task.trial_id}"
         if task.model:
             env["COPILOT_MODEL"] = task.model
         return env

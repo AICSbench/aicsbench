@@ -139,7 +139,10 @@ class GooseAdapter(CliAgentAdapter):
         if task.endpoint is None:
             return {}
         host, path = split_base_url(task.endpoint.base_url)
-        return {"OPENAI_HOST": host, "OPENAI_BASE_PATH": path}
+        env = {"OPENAI_HOST": host, "OPENAI_BASE_PATH": path}
+        if task.opencode_go_headers:
+            env["OPENAI_CUSTOM_HEADERS"] = f"x-opencode-session={task.trial_id}"
+        return env
 
     def build_command(self, task: AgentTask) -> list[str]:
         if not task.model:
