@@ -30,6 +30,7 @@ from aicsbench.site.models import (
     Row,
     Section,
 )
+from aicsbench.site.reproduce import build_reproduce
 from aicsbench.site.slugs import PathRegistry, slug
 from aicsbench.storage.base import ResultFilter
 
@@ -471,4 +472,5 @@ def _run_page(
         },
         sections=[],
         links=[Link(path=task_paths[info.task_id], label=task)],
+        reproduce=build_reproduce(bundle),
     )

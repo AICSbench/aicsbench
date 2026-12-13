@@ -114,6 +114,7 @@ HARNESSES: tuple[Harness, ...] = (
     _npm("dsh", "DeepSeekHarnessAdapter", "gateway", "@deepseek-ai/dsh"),
     _npm("kimi", "KimiCodeAdapter", "gateway", "@moonshot-ai/kimi-code"),
     _npm("continue", "ContinueAdapter", "gateway", "@continuedev/cli"),
+    _npm("xkcode", "XKcodeAdapter", "xkcode", "@xkiro/code"),
     Harness(
         "vibe",
         "VibeAdapter",

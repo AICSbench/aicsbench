@@ -190,6 +190,22 @@ class Link(_Strict):
     label: str
 
 
+class Reproduce(_Strict):
+    """A run page's "Reproduce this run" block (AICSbench/web#30).
+
+    The site renders ``text`` as is and copies it; it builds nothing.
+    """
+
+    kind: Literal["command", "config", "gateway"]
+    """``command``: one ``aicsbench run`` with flags. ``config``: the run's recorded
+    configuration, because a setting has no flag. ``gateway``: the recorded
+    configuration, pointed at the reader's own endpoint."""
+    text: str
+    """The copyable block: comment lines, then the command."""
+    notes: list[str]
+    """What the reader needs to know before running it."""
+
+
 class Page(_Strict):
     path: str
     kind: PageKind
@@ -198,6 +214,8 @@ class Page(_Strict):
     params: dict[str, str]
     sections: list[Section]
     links: list[Link]
+    reproduce: Reproduce | None = None
+    """Run pages only."""
 
 
 class Pages(_Strict):

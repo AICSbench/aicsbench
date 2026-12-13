@@ -84,7 +84,8 @@
           "path": "/runs/run-verified-001/",
           "label": "Claude Code vs Codex: Task Management REST API Benchmark"
         }
-      ]
+      ],
+      "reproduce": null
     },
     {
       "path": "/leaderboard/",
@@ -177,7 +178,8 @@
           "path": "/tasks/task-management-api/",
           "label": "Task Management REST API"
         }
-      ]
+      ],
+      "reproduce": null
     },
     {
       "path": "/compare/",
@@ -186,7 +188,8 @@
       "description": "Build a custom comparison of benchmark results in the browser.",
       "params": {},
       "sections": [],
-      "links": []
+      "links": [],
+      "reproduce": null
     },
     {
       "path": "/methodology/",
@@ -195,7 +198,8 @@
       "description": "How trials run, what each metric means, which results are comparable, and verified versus community runs.",
       "params": {},
       "sections": [],
-      "links": []
+      "links": [],
+      "reproduce": null
     },
     {
       "path": "/tasks/task-management-api/",
@@ -434,7 +438,8 @@
           "path": "/runs/run-verified-001/",
           "label": "Claude Code vs Codex: Task Management REST API Benchmark"
         }
-      ]
+      ],
+      "reproduce": null
     },
     {
       "path": "/tasks/task-management-api/harnesses/claude/",
@@ -664,7 +669,8 @@
           "path": "/tasks/task-management-api/",
           "label": "Task Management REST API"
         }
-      ]
+      ],
+      "reproduce": null
     },
     {
       "path": "/tasks/task-management-api/harnesses/codex/",
@@ -788,7 +794,8 @@
           "path": "/tasks/task-management-api/",
           "label": "Task Management REST API"
         }
-      ]
+      ],
+      "reproduce": null
     },
     {
       "path": "/tasks/task-management-api/models/claude-opus-5-5/",
@@ -946,7 +953,8 @@
           "path": "/tasks/task-management-api/",
           "label": "Task Management REST API"
         }
-      ]
+      ],
+      "reproduce": null
     },
     {
       "path": "/tasks/task-management-api/models/gpt-6-luna/",
@@ -1034,7 +1042,8 @@
           "path": "/tasks/task-management-api/",
           "label": "Task Management REST API"
         }
-      ]
+      ],
+      "reproduce": null
     },
     {
       "path": "/tasks/task-management-api/stacks/fastapi/",
@@ -1102,7 +1111,8 @@
           "path": "/tasks/task-management-api/",
           "label": "Task Management REST API"
         }
-      ]
+      ],
+      "reproduce": null
     },
     {
       "path": "/tasks/task-management-api/stacks/laravel/",
@@ -1154,7 +1164,8 @@
           "path": "/tasks/task-management-api/",
           "label": "Task Management REST API"
         }
-      ]
+      ],
+      "reproduce": null
     },
     {
       "path": "/runs/run-community-001/",
@@ -1173,7 +1184,17 @@
           "path": "/tasks/task-management-api/",
           "label": "Task Management REST API"
         }
-      ]
+      ],
+      "reproduce": {
+        "kind": "command",
+        "text": "# Reproduce run run-community-001 · aicsbench 0.1.0 (3547a18)\n# Original harness: claude 2.1.323 · task-management-api v2 · suite bdb9517a\nuvx aicsbench run \\\n  --agents claude:claude-opus-5-5 \\\n  --task task-management-api \\\n  --stacks laravel \\\n  --trials 2 \\\n  --seed 7 \\\n  --mode standard \\\n  --auth subscription",
+        "notes": [
+          "Bring your own credentials. --auth chooses how the harness signs in and never carries a key; without the original subscription, rerun with --auth api_key.",
+          "Harness versions follow your aicsbench install. This run used claude 2.1.323 with aicsbench 0.1.0 (3547a18); reproducing it exactly needs that version.",
+          "--task runs the catalog's current task. This run used version 2 with acceptance suite bdb9517a; compare them before rerunning.",
+          "This run's manifest does not list its agents or stacks, so they come from the recorded trials."
+        ]
+      }
     },
     {
       "path": "/runs/run-verified-001/",
@@ -1192,7 +1213,18 @@
           "path": "/tasks/task-management-api/",
           "label": "Task Management REST API"
         }
-      ]
+      ],
+      "reproduce": {
+        "kind": "command",
+        "text": "# Reproduce run run-verified-001 · aicsbench 0.1.0 (3547a18)\n# Original harness: codex 0.167.2, claude 2.1.323 · task-management-api v2 · suite bdb9517a\nuvx aicsbench run \\\n  --agents codex:gpt-6-luna,claude:claude-opus-5-5 \\\n  --task task-management-api \\\n  --stacks fastapi \\\n  --trials 3 \\\n  --seed 7 \\\n  --mode standard \\\n  --auth subscription",
+        "notes": [
+          "Bring your own credentials. --auth chooses how the harness signs in and never carries a key; without the original subscription, rerun with --auth api_key.",
+          "Harness versions follow your aicsbench install. This run used codex 0.167.2, claude 2.1.323 with aicsbench 0.1.0 (3547a18); reproducing it exactly needs that version.",
+          "--task runs the catalog's current task. This run used version 2 with acceptance suite bdb9517a; compare them before rerunning.",
+          "This run's manifest does not list its agents or stacks, so they come from the recorded trials.",
+          "This run's manifest does not record trials per agent and stack, and its agents ran different numbers of trials, so --trials 3 uses the largest count. Agents that ran fewer will run more trials than they did here."
+        ]
+      }
     }
   ]
 }
