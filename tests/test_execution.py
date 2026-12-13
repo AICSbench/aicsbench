@@ -128,6 +128,97 @@ def test_passing_trial_is_recorded(env_settings: PlatformSettings) -> None:
     assert manifest.trial_ids == [r.trial_id] and manifest.auth_mode is AuthMode.SUBSCRIPTION
 
 
+def test_extend_keeps_original_trials_and_recovers_interrupted_save(
+    env_settings: PlatformSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = FakeEnvironment(junit=JUNIT_ONE_FAIL)
+    runner = build(env_settings, env)
+    original = runner.run(experiment(trials=2))
+    assert original.by_status == {"failed": 2}
+    selection = ResultFilter(run_id=original.run_id)
+    old_results = {r.trial_id: r for r in runner.store.iter_trials(selection)}
+
+    env = FakeEnvironment()
+    runner = build(env_settings, env)
+    additions = experiment(agents=[AgentSelection(agent="costly", model="m2")], trials=None)
+    with pytest.raises(PlanningError, match="settings must match"):
+        runner.extend(original.run_id, additions.model_copy(update={"max_repairs": 1}))
+    with pytest.raises(PlanningError, match="only contain new"):
+        runner.extend(original.run_id, experiment(trials=2))
+
+    def interrupt_save(*args: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as mp:
+        mp.setattr(runner.store, "save_manifest", interrupt_save)
+        with pytest.raises(KeyboardInterrupt):
+            runner.extend(original.run_id, additions)
+    assert not env.destroyed
+    assert runner.store.load_manifest(original.run_id).trial_ids == original.trial_ids
+
+    summary = build(env_settings, env).resume(original.run_id)
+    assert summary.run_id == original.run_id
+    assert summary.by_status == {"failed": 2, "passed": 2}
+    assert summary.trial_ids[:2] == original.trial_ids
+    assert env.destroyed == summary.trial_ids[2:]
+    results = {r.trial_id: r for r in runner.store.iter_trials(selection)}
+    assert {key: results[key] for key in old_results} == old_results
+    assert [results[key].execution_order for key in summary.trial_ids] == [0, 1, 2, 3]
+    manifest = runner.store.load_manifest(original.run_id)
+    assert manifest.trial_ids == summary.trial_ids
+    assert [agent["agent"] for agent in manifest.experiment["agents"]] == ["fake", "costly"]
+    assert "extension.from_trial_3" in manifest.experiment["labels"]
+
+
+def test_resume_interrupted_extension_preserves_attempt(env_settings: PlatformSettings) -> None:
+    settings = env_settings.model_copy(update={"keep_workspaces": True})
+    original = build(settings, FakeEnvironment()).run(experiment())
+
+    class InterruptedEnvironment(FakeEnvironment):
+        def prepare_image(self, *args: Any, **kwargs: Any) -> Any:
+            raise KeyboardInterrupt
+
+    runner = build(settings, InterruptedEnvironment())
+    additions = experiment(agents=[AgentSelection(agent="costly", model="m2")], trials=1)
+    with pytest.raises(KeyboardInterrupt):
+        runner.extend(original.run_id, additions)
+    _, added_id = runner.store.load_manifest(original.run_id).trial_ids
+    path = settings.workspaces_dir / original.run_id / added_id / "workspace"
+    (path / "retained.txt").write_text("first attempt")
+
+    env = FakeEnvironment()
+    summary = build(settings, env).resume(original.run_id)
+    assert summary.by_status == {"passed": 2}
+    assert len(env.destroyed) == 1 and env.destroyed[0].startswith(f"{added_id}-retry-")
+    assert (path / "retained.txt").read_text() == "first attempt"
+
+
+def test_resume_extension_checks_credentials_after_interrupted_pause(
+    env_settings: PlatformSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = build(env_settings, FakeEnvironment()).run(experiment())
+    runner = build(env_settings, FakeEnvironment(agent_exit=1, agent_stderr="usage limit"))
+    save_checkpoint = runner.store.save_checkpoint
+
+    with monkeypatch.context() as mp:
+
+        def interrupt_pause(run_id: str, checkpoint: Any) -> None:
+            if checkpoint.paused:
+                raise KeyboardInterrupt
+            save_checkpoint(run_id, checkpoint)
+
+        mp.setattr(runner.store, "save_checkpoint", interrupt_pause)
+        additions = experiment(agents=[AgentSelection(agent="costly", model="m2")])
+        with pytest.raises(KeyboardInterrupt):
+            runner.extend(original.run_id, additions)
+
+    with monkeypatch.context() as mp:
+        mp.delenv(FAKE_TOKEN_ENV)
+        with pytest.raises(PlanningError, match=FAKE_TOKEN_ENV):
+            build(env_settings, FakeEnvironment()).resume(original.run_id)
+    assert build(env_settings, FakeEnvironment()).resume(original.run_id).by_status == {"passed": 2}
+
+
 def probe_stack_settings(
     settings: PlatformSettings, tmp_path: Path, probes: str
 ) -> PlatformSettings:

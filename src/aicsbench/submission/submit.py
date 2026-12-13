@@ -170,6 +170,10 @@ def _load_run(settings: PlatformSettings, run_id: str) -> tuple[RunManifest, lis
         raise SubmissionError(
             f"run '{run_id}' is paused on a usage limit; resume it before submitting"
         )
+    if checkpoint is not None and checkpoint.extension_manifest is not None:
+        raise SubmissionError(
+            f"run '{run_id}' has an unfinished extension; resume it before submitting"
+        )
     trials = {t.trial_id: t for t in store.iter_trials(ResultFilter(run_id=run_id))}
     unfinished = [
         trial_id

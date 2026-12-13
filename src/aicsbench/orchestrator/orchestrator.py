@@ -266,11 +266,35 @@ class BenchmarkOrchestrator:
 
     def resume(self, run_id: str, on_trial_complete: TrialCallback | None = None) -> RunSummary:
         """Retry limited and pending trials without changing the original matrix."""
+        return self._continue_run(run_id, on_trial_complete)
+
+    def extend(
+        self,
+        run_id: str,
+        additions: ExperimentConfig,
+        on_trial_complete: TrialCallback | None = None,
+    ) -> RunSummary:
+        """Append new agent selections to a completed run without repeating its trials."""
+        return self._continue_run(run_id, on_trial_complete, additions=additions)
+
+    def _continue_run(
+        self,
+        run_id: str,
+        on_trial_complete: TrialCallback | None,
+        *,
+        additions: ExperimentConfig | None = None,
+    ) -> RunSummary:
         with self.store.lock_run(run_id):
             manifest = self.store.load_manifest(run_id)
             checkpoint = self.store.load_checkpoint(run_id)
-            if checkpoint is None or not checkpoint.paused:
-                raise PlanningError(f"run '{run_id}' is not paused on a usage limit")
+            extending = checkpoint is not None and checkpoint.extension_manifest is not None
+            if additions is None:
+                if checkpoint is None or not (checkpoint.paused or extending):
+                    raise PlanningError(f"run '{run_id}' has no paused run or unfinished extension")
+                if checkpoint.extension_manifest is not None:
+                    manifest = checkpoint.extension_manifest
+            elif checkpoint is None or checkpoint.paused or extending:
+                raise PlanningError(f"run '{run_id}' needs a completed checkpoint to extend")
             try:
                 config = ExperimentConfig.model_validate(manifest.experiment)
                 plan = ExperimentPlan.model_validate(checkpoint.plan)
@@ -308,7 +332,85 @@ class BenchmarkOrchestrator:
                 )
 
             results = {r.trial_id: r for r in self.store.iter_trials(ResultFilter(run_id=run_id))}
-            return self._execute(
+            if manifest.trial_ids != [t.trial_id for t in plan.trials]:
+                raise PlanningError("the run manifest and checkpoint disagree")
+            if additions is not None:
+                if any(
+                    (result := results.get(t.trial_id)) is None
+                    or result.status
+                    in (TrialStatus.PENDING, TrialStatus.RUNNING, TrialStatus.RATE_LIMITED)
+                    for t in plan.trials
+                ):
+                    raise PlanningError(f"run '{run_id}' must finish before it can be extended")
+                if checkpoint.security is None or manifest.platform_version != __version__:
+                    raise PlanningError(
+                        "extension needs the original platform version and security settings"
+                    )
+                if manifest.host != {
+                    "platform": platform.platform(),
+                    "python": platform.python_version(),
+                    "machine": platform.machine(),
+                }:
+                    raise PlanningError(
+                        "extension needs the original platform and Python environment"
+                    )
+                inherited = {"agents", "seed", "title", "labels", "trials"}
+                if (
+                    additions.model_dump(exclude=inherited) != config.model_dump(exclude=inherited)
+                    or (
+                        additions.trials is not None
+                        and additions.trials != plan.trials_per_combination
+                    )
+                    or (additions.seed is not None and additions.seed != plan.seed)
+                ):
+                    raise PlanningError("extension settings must match the original run")
+                existing = {agent.key for agent in config.agents}
+                if existing.intersection(agent.key for agent in additions.agents):
+                    raise PlanningError("extension must only contain new agent/model selections")
+                added = build_plan(
+                    config.model_copy(
+                        update={
+                            "agents": additions.agents,
+                            "seed": plan.seed,
+                            "trials": plan.trials_per_combination,
+                        }
+                    ),
+                    task,
+                    stacks,
+                    run_id,
+                )
+                self._require_preflight(added)
+                self.environment.check()
+                appended = [
+                    trial.model_copy(update={"execution_order": len(plan.trials) + i})
+                    for i, trial in enumerate(added.trials)
+                ]
+                labels = {
+                    **config.labels,
+                    f"extension.from_trial_{len(plan.trials) + 1}": (
+                        f"{utcnow().isoformat()} "
+                        f"(platform {__version__}, commit {_platform_commit() or 'unknown'})"
+                    ),
+                }
+                config = config.model_copy(
+                    update={"agents": config.agents + additions.agents, "labels": labels}
+                )
+                plan = plan.model_copy(update={"trials": plan.trials + appended})
+                manifest = manifest.model_copy(
+                    update={
+                        "experiment": config.model_dump(mode="json"),
+                        "trial_ids": [t.trial_id for t in plan.trials],
+                    }
+                )
+                # Journal both pieces before replacing the public manifest. Resume can
+                # recover even if the process exits between the two writes.
+                checkpoint.extension_manifest = manifest
+                checkpoint.plan = plan.model_dump(mode="json")
+                self.store.save_checkpoint(run_id, checkpoint)
+                self.store.save_manifest(manifest)
+            elif extending:
+                self.store.save_manifest(manifest)
+            summary = self._execute(
                 plan,
                 task,
                 stacks,
@@ -317,7 +419,12 @@ class BenchmarkOrchestrator:
                 results,
                 on_trial_complete,
                 security=security,
+                recovering=additions is None,
             )
+            if checkpoint.extension_manifest is not None and not summary.paused:
+                checkpoint.extension_manifest = None
+                self.store.save_checkpoint(run_id, checkpoint)
+            return summary
 
     def _require_preflight(self, plan: ExperimentPlan) -> None:
         errors = [i for i in self.preflight(plan) if i.severity == "error"]
@@ -336,6 +443,7 @@ class BenchmarkOrchestrator:
         on_trial_complete: TrialCallback | None,
         *,
         security: SecuritySettings | None = None,
+        recovering: bool = False,
     ) -> RunSummary:
         retry_ids = {
             key for key, result in results.items() if result.status is TrialStatus.RATE_LIMITED
@@ -343,7 +451,7 @@ class BenchmarkOrchestrator:
         outstanding = [
             t for t in plan.trials if t.trial_id not in results or t.trial_id in retry_ids
         ]
-        if checkpoint.paused and outstanding:
+        if recovering and outstanding:
             self._require_preflight(plan.model_copy(update={"trials": outstanding}))
             self.environment.check()
         remaining = iter(outstanding)
@@ -368,6 +476,10 @@ class BenchmarkOrchestrator:
 
         def execute_trial(trial: PlannedTrial) -> TrialResult:
             retry = f"-retry-{uuid.uuid4().hex}" if trial.trial_id in retry_ids else ""
+            if not retry and checkpoint.extension_manifest is not None:
+                trial_dir = self.workspaces.trial_dir(plan.run_id, trial.trial_id)
+                if (trial_dir / "workspace").exists() or (trial_dir / "logs").exists():
+                    retry = f"-retry-{uuid.uuid4().hex}"
             stack = stacks[trial.stack_id]
             try:
                 return self.run_trial(
