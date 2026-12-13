@@ -45,4 +45,5 @@ from aicsbench.agents import (  # noqa: E402, F401
     qwen,
     trae,
     vibe,
+    xkcode,
 )

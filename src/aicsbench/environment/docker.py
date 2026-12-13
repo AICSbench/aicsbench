@@ -134,6 +134,10 @@ def _hash_dir(path: Path) -> str:
 _PACKAGE_PROBES = {
     "ca-certificates": "test -s /etc/ssl/certs/ca-certificates.crt",
     "xz-utils": "command -v xz >/dev/null 2>&1",
+    # A library, not a command: look for the multiarch file, any arch. The
+    # loader cache cannot be trusted (it can be stale on a machine the library
+    # demonstrably runs on), and unknown-package fallback probes commands only.
+    "libatomic1": "ls /usr/lib/*/libatomic.so.1 >/dev/null 2>&1",
 }
 
 

@@ -1,0 +1,61 @@
+APICallError [AI_APICallError]: bad key
+    at dist/zcode.cjs:15309:20835
+    at process.processTicksAndRejections (node:internal/process/task_queues:104:5)
+    at async postToApi (dist/zcode.cjs:15309:19798)
+    at async OpenAICompatibleChatLanguageModel.doStream (dist/zcode.cjs:15319:6878)
+    at async fn (dist/zcode.cjs:14964:15515)
+    at async dist/zcode.cjs:14959:964
+    at async _retryWithExponentialBackoff (dist/zcode.cjs:14959:5143)
+    at async streamStep (dist/zcode.cjs:14964:14639)
+    at async fn (dist/zcode.cjs:14964:20966)
+    at async dist/zcode.cjs:14959:964 {
+  cause: undefined,
+  url: 'http://localhost:8077/v1/chat/completions',
+  requestBodyValues: {
+    model: 'mock-model',
+    user: undefined,
+    max_tokens: undefined,
+    temperature: undefined,
+    top_p: undefined,
+    frequency_penalty: undefined,
+    presence_penalty: undefined,
+    response_format: undefined,
+    stop: undefined,
+    seed: undefined,
+    reasoning_effort: undefined,
+    verbosity: undefined,
+    messages: [
+      [Object], [Object],
+      [Object], [Object],
+      [Object], [Object],
+      [Object]
+    ],
+    tools: [
+      [Object], [Object], [Object],
+      [Object], [Object], [Object],
+      [Object], [Object], [Object],
+      [Object], [Object], [Object],
+      [Object], [Object], [Object],
+      [Object], [Object], [Object],
+      [Object], [Object], [Object],
+      [Object], [Object], [Object],
+      [Object]
+    ],
+    tool_choice: 'auto',
+    stream: true,
+    stream_options: { include_usage: true }
+  },
+  statusCode: 401,
+  responseHeaders: {
+    'content-length': '66',
+    'content-type': 'application/json',
+    date: 'Sat, 12 Dec 2026 12:06:57 GMT',
+    server: 'BaseHTTP/0.6 Python/3.13.5'
+  },
+  responseBody: '{"error": {"message": "bad key", "type": "invalid_request_error"}}',
+  isRetryable: false,
+  data: { error: { message: 'bad key', type: 'invalid_request_error' } },
+  Symbol(vercel.ai.error): true,
+  Symbol(vercel.ai.error.AI_APICallError): true
+}
+Error: Turn execution failed (traceId: f11e96a5-e2ae-44a0-9be2-88727bb740f2)

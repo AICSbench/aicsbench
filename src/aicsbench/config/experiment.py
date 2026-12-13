@@ -19,6 +19,7 @@ GATEWAY_WIRE_APIS = {
     "continue": ("chat",),
     "dsh": ("chat", "responses", "anthropic", "gemini"),
     "kimi": ("chat", "responses", "anthropic"),
+    "xkcode": ("chat",),
 }
 
 
@@ -211,7 +212,8 @@ class AgentSelection(StrictModel):
         other harnesses keep their own model forms (Codex and Claude Code take
         the bare model ID even through a gateway). Pi, Qwen Code, Goose and
         Grok Build also require an explicit model, as do Junie, Trae and
-        CodeBuddy, whose generated configurations name the model.
+        CodeBuddy, whose generated configurations name the model, and xKCode,
+        which otherwise runs the first model of the gateway's ``/models`` list.
         """
         if self.endpoint is None:
             return self
@@ -235,6 +237,7 @@ class AgentSelection(StrictModel):
                 "pi",
                 "qwen",
                 "trae",
+                "xkcode",
             }
             and not self.model
         ):

@@ -1,0 +1,26 @@
+{
+  "sessionId": "sess_b4a6c5ec-4cd6-4d57-89e2-6afee3aad5ab",
+  "traceId": "59573262-0660-4b32-8cb2-10206a4b2bb9",
+  "turnId": "turn_2030924e-0f51-4ef0-b1e6-4036fee77ca0",
+  "response": "Mock answer: done.",
+  "usage": {
+    "source": "provider",
+    "modelRequestCount": 2,
+    "inputTokens": 1560,
+    "outputTokens": 240,
+    "totalTokens": 1800,
+    "cacheReadTokens": 520,
+    "cacheWriteTokens": 0,
+    "reasoningTokens": 0,
+    "webFetchRequests": 0,
+    "webSearchRequests": 0
+  },
+  "eventCount": 32,
+  "projection": {
+    "status": "idle",
+    "turnCount": 1,
+    "totalTokenCount": 1800,
+    "contextUsed": 900,
+    "contextWindow": 200000
+  }
+}

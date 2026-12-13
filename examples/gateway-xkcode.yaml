@@ -1,0 +1,34 @@
+# xKCode through a custom model endpoint.
+#
+# xKiro is the gateway; xKCode is the coding agent. The CLI's own sign-in is an
+# interactive browser flow, so this harness has no subscription path: it always
+# runs against an `endpoint` with an explicit model. The adapter logs the
+# provider in with `xkcode auth login --api-key-stdin` (the key is piped from
+# the variable below, never in argv) and selects the model in a generated
+# provider config. The login checks the key against GET <base_url>/models, so
+# the gateway must serve the models list.
+#
+#   export COMMAND_CODE_API_KEY=...
+#   aicsbench run --config examples/gateway-xkcode.yaml --dry-run
+#   aicsbench run --config examples/gateway-xkcode.yaml
+#
+# Replace the example base URL with your gateway's endpoint. Use the model ID
+# the gateway serves; the `<endpoint.provider>/` prefix is only a label.
+task: url-shortener-api
+agents:
+  - agent: xkcode
+    model: commandcode/deepseek-v4.1-flash
+    endpoint:
+      provider: commandcode
+      base_url: https://gateway.example.invalid/v1
+      api_key_env: COMMAND_CODE_API_KEY
+      wire_api: chat                    # xKCode speaks Chat Completions only
+stacks: [fastapi]
+trials: 1   # raise for a real experiment
+auth_mode: api_key
+tooling:
+  mode: standard
+randomize_order: true
+seed: 42
+labels:
+  purpose: gateway-xkcode-smoke

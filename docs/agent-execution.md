@@ -129,6 +129,13 @@ each names the endpoint's `api_key_env` and never its value, and CodeBuddy
 never repoints `CODEBUDDY_BASE_URL`, which is the product gateway rather than a
 custom model provider.
 
+xKCode has no subscription path (its xKiro sign-in is an interactive browser
+flow), so an endpoint plus an explicit model is required. The adapter pipes the
+endpoint's key into `xkcode auth login --api-key-stdin`, writes a generated
+provider config that selects the model, and removes the whole per-trial data
+directory afterwards; the gateway must serve `GET /models`, which the login
+checks. See [agents.md](agents.md#xkcode).
+
 Codex, OpenCode and Kilo refresh their login tokens. With the default `copy`
 mode a refreshed token is thrown away with the container. If logins start
 expiring between trials, switch that file to `bind_rw`.
