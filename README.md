@@ -226,6 +226,23 @@ across quota retries. Each superseded result stays under `attempts/` in the
 run's results directory and points to its original logs. Repair attempts
 within one trial execution are measured as before.
 
+### Adding agents to a finished run
+
+Before submitting, copy the original experiment YAML and replace `agents` with
+only the new selections. Keep the task, stack versions, auth mode and other
+benchmark settings unchanged. Then run:
+
+```bash
+aicsbench extend RUN_ID --config new-agents.yaml
+```
+
+The original trial count per combination and seed carry over. The new trials
+run after the original ones and keep the same run ID. Existing results,
+including failures, keep their IDs and order. The manifest records where the
+extension started and when it ran. Use the same environment and benchmark
+inputs, and run `aicsbench resume RUN_ID` if the extension is interrupted or
+hits a usage limit. Submit the finished run once, using the original run ID.
+
 ## Submitting results
 
 Finished runs can be published on the public results site by pull request to

@@ -649,10 +649,27 @@ def run(
 
 @app.command()
 def resume(ctx: typer.Context, run_id: str) -> None:
-    """Resume a usage-limited run by ID after quota resets; no matrix overrides."""
+    """Resume a usage-limited run or interrupted extension; no matrix overrides."""
     try:
         runner = _ctx(ctx).orchestrator(run_id=run_id)
         summary = runner.resume(run_id, on_trial_complete=_print_trial)
+    except BenchmarkError as exc:
+        raise _fail(str(exc)) from None
+    _print_run_summary(ctx, summary)
+
+
+@app.command()
+def extend(
+    ctx: typer.Context,
+    run_id: str,
+    config: Annotated[
+        Path, typer.Option("--config", "-c", help="Experiment with new agents only.")
+    ],
+) -> None:
+    """Add new agent selections to a completed run, keeping its run ID and results."""
+    try:
+        runner = _ctx(ctx).orchestrator(run_id=run_id)
+        summary = runner.extend(run_id, load_experiment(config), on_trial_complete=_print_trial)
     except BenchmarkError as exc:
         raise _fail(str(exc)) from None
     _print_run_summary(ctx, summary)

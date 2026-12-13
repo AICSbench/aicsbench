@@ -128,6 +128,48 @@ def test_passing_trial_is_recorded(env_settings: PlatformSettings) -> None:
     assert manifest.trial_ids == [r.trial_id] and manifest.auth_mode is AuthMode.SUBSCRIPTION
 
 
+def test_extend_keeps_original_trials_and_recovers_interrupted_save(
+    env_settings: PlatformSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    env = FakeEnvironment(junit=JUNIT_ONE_FAIL)
+    runner = build(env_settings, env)
+    original = runner.run(experiment(trials=2))
+    assert original.by_status == {"failed": 2}
+    selection = ResultFilter(run_id=original.run_id)
+    old_results = {r.trial_id: r for r in runner.store.iter_trials(selection)}
+
+    env = FakeEnvironment()
+    runner = build(env_settings, env)
+    additions = experiment(agents=[AgentSelection(agent="costly", model="m2")], trials=None)
+    with pytest.raises(PlanningError, match="settings must match"):
+        runner.extend(original.run_id, additions.model_copy(update={"max_repairs": 1}))
+    with pytest.raises(PlanningError, match="only contain new"):
+        runner.extend(original.run_id, experiment(trials=2))
+
+    def interrupt_save(*args: Any) -> None:
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as mp:
+        mp.setattr(runner.store, "save_manifest", interrupt_save)
+        with pytest.raises(KeyboardInterrupt):
+            runner.extend(original.run_id, additions)
+    assert not env.destroyed
+    assert runner.store.load_manifest(original.run_id).trial_ids == original.trial_ids
+
+    summary = build(env_settings, env).resume(original.run_id)
+    assert summary.run_id == original.run_id
+    assert summary.by_status == {"failed": 2, "passed": 2}
+    assert summary.trial_ids[:2] == original.trial_ids
+    assert env.destroyed == summary.trial_ids[2:]
+    results = {r.trial_id: r for r in runner.store.iter_trials(selection)}
+    assert {key: results[key] for key in old_results} == old_results
+    assert [results[key].execution_order for key in summary.trial_ids] == [0, 1, 2, 3]
+    manifest = runner.store.load_manifest(original.run_id)
+    assert manifest.trial_ids == summary.trial_ids
+    assert [agent["agent"] for agent in manifest.experiment["agents"]] == ["fake", "costly"]
+    assert "extension.from_trial_3" in manifest.experiment["labels"]
+
+
 def probe_stack_settings(
     settings: PlatformSettings, tmp_path: Path, probes: str
 ) -> PlatformSettings:

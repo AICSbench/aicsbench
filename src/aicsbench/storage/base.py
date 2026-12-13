@@ -67,6 +67,7 @@ class RunCheckpoint(BaseModel):
     template_fingerprints: dict[str, str] = Field(default_factory=dict)
     security: dict[str, Any] | None = None
     paused: bool = False
+    extension_manifest: RunManifest | None = None
 
 
 class ResultStore(ABC):
