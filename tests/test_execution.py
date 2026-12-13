@@ -170,6 +170,29 @@ def test_extend_keeps_original_trials_and_recovers_interrupted_save(
     assert "extension.from_trial_3" in manifest.experiment["labels"]
 
 
+def test_resume_interrupted_extension_preserves_attempt(env_settings: PlatformSettings) -> None:
+    settings = env_settings.model_copy(update={"keep_workspaces": True})
+    original = build(settings, FakeEnvironment()).run(experiment())
+
+    class InterruptedEnvironment(FakeEnvironment):
+        def prepare_image(self, *args: Any, **kwargs: Any) -> Any:
+            raise KeyboardInterrupt
+
+    runner = build(settings, InterruptedEnvironment())
+    additions = experiment(agents=[AgentSelection(agent="costly", model="m2")], trials=1)
+    with pytest.raises(KeyboardInterrupt):
+        runner.extend(original.run_id, additions)
+    _, added_id = runner.store.load_manifest(original.run_id).trial_ids
+    path = settings.workspaces_dir / original.run_id / added_id / "workspace"
+    (path / "retained.txt").write_text("first attempt")
+
+    env = FakeEnvironment()
+    summary = build(settings, env).resume(original.run_id)
+    assert summary.by_status == {"passed": 2}
+    assert len(env.destroyed) == 1 and env.destroyed[0].startswith(f"{added_id}-retry-")
+    assert (path / "retained.txt").read_text() == "first attempt"
+
+
 def probe_stack_settings(
     settings: PlatformSettings, tmp_path: Path, probes: str
 ) -> PlatformSettings:

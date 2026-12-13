@@ -479,6 +479,10 @@ class BenchmarkOrchestrator:
 
         def execute_trial(trial: PlannedTrial) -> TrialResult:
             retry = f"-retry-{uuid.uuid4().hex}" if trial.trial_id in retry_ids else ""
+            if not retry and checkpoint.extension_manifest is not None:
+                trial_dir = self.workspaces.trial_dir(plan.run_id, trial.trial_id)
+                if (trial_dir / "workspace").exists() or (trial_dir / "logs").exists():
+                    retry = f"-retry-{uuid.uuid4().hex}"
             stack = stacks[trial.stack_id]
             try:
                 return self.run_trial(
