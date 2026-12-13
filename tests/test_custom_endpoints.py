@@ -345,7 +345,20 @@ def test_copilot_endpoint_selection_requires_a_model() -> None:
 
 
 @pytest.mark.parametrize(
-    "agent", ["grok", "pi", "qwen", "goose", "junie", "trae", "codebuddy", "xkcode"]
+    "agent",
+    [
+        "grok",
+        "pi",
+        "qwen",
+        "goose",
+        "junie",
+        "trae",
+        "codebuddy",
+        "xkcode",
+        "jcode",
+        "mimo",
+        "zcode",
+    ],
 )
 def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> None:
     with pytest.raises(ValueError, match=f"a {agent} selection with an endpoint"):
@@ -363,6 +376,9 @@ def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> No
         ("dsh", "gemini", True),
         ("xkcode", "responses", False),
         ("xkcode", "anthropic", False),
+        ("jcode", "responses", False),
+        ("mimo", "anthropic", False),
+        ("zcode", "gemini", False),
     ],
 )
 def test_gateway_harness_endpoint_protocol(agent: str, wire: str, supported: bool) -> None:

@@ -18,8 +18,11 @@ GATEWAY_WIRE_APIS = {
     "aider": ("chat",),
     "continue": ("chat",),
     "dsh": ("chat", "responses", "anthropic", "gemini"),
+    "jcode": ("chat",),
     "kimi": ("chat", "responses", "anthropic"),
+    "mimo": ("chat",),
     "xkcode": ("chat",),
+    "zcode": ("chat",),
 }
 
 
@@ -216,6 +219,8 @@ class AgentSelection(StrictModel):
         which otherwise runs the first model of the gateway's ``/models`` list.
         """
         if self.endpoint is None:
+            if self.agent in {"jcode", "mimo", "zcode"}:
+                raise ValueError(f"{self.agent} requires a custom API-key endpoint")
             return self
         if self.agent == "codex" and self.endpoint.wire_api in {"anthropic", "gemini"}:
             raise ValueError("codex endpoint wire_api must be chat or responses")
@@ -232,12 +237,15 @@ class AgentSelection(StrictModel):
                 "dsh",
                 "goose",
                 "grok",
+                "jcode",
                 "junie",
                 "kimi",
+                "mimo",
                 "pi",
                 "qwen",
                 "trae",
                 "xkcode",
+                "zcode",
             }
             and not self.model
         ):

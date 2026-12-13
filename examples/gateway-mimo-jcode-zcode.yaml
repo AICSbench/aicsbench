@@ -1,0 +1,26 @@
+# Set OPENCODE_GO_API_KEY in the environment, then run:
+#   aicsbench run --config examples/gateway-mimo-jcode-zcode.yaml
+# DeepSeek V4.1 Flash requires Global regions in OpenCode Go privacy settings.
+task: url-shortener-api
+agents:
+  - agent: mimo
+    model: deepseek-v4.1-flash
+    endpoint: &go
+      provider: opencode-go
+      base_url: https://opencode.ai/inference/go/openai/v1
+      api_key_env: OPENCODE_GO_API_KEY
+      wire_api: chat
+  - agent: jcode
+    model: deepseek-v4.1-flash
+    endpoint: *go
+  - agent: zcode
+    model: deepseek-v4.1-flash
+    endpoint: *go
+stacks: [fastapi]
+trials: 1
+auth_mode: api_key
+tooling:
+  mode: standard
+randomize_order: false
+labels:
+  purpose: gateway-mimo-jcode-zcode-smoke

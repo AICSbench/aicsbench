@@ -174,13 +174,111 @@ def test_builtins_are_registered() -> None:
         "dsh",
         "goose",
         "grok",
+        "jcode",
         "kilo",
         "kimi",
+        "mimo",
         "opencode",
         "pi",
         "qwen",
         "xkcode",
+        "zcode",
     } <= set(default_registry.names())
+
+
+@pytest.mark.parametrize(
+    ("name", "stdout", "reasoning", "turns"),
+    [
+        (
+            "mimo",
+            '{"type":"step_finish","part":{"tokens":{"total":133,"input":81,'
+            '"output":17,"reasoning":5,"cache":{"write":0,"read":30}},"cost":0}}',
+            5,
+            1,
+        ),
+        (
+            "jcode",
+            '{"session_id":"trial","model":"org/model","usage":{"input_tokens":111,'
+            '"output_tokens":22,"cache_read_input_tokens":30,"cache_creation_input_tokens":null}}',
+            None,
+            None,
+        ),
+        (
+            "zcode",
+            '{"sessionId":"trial","response":"Done","usage":{"modelRequestCount":1,'
+            '"inputTokens":111,"outputTokens":22,"totalTokens":133,"cacheReadTokens":30,'
+            '"cacheWriteTokens":0,"reasoningTokens":5}}',
+            5,
+            1,
+        ),
+    ],
+)
+def test_new_chat_harnesses_report_comparable_usage(
+    tmp_path: Path, name: str, stdout: str, reasoning: int | None, turns: int | None
+) -> None:
+    adapter = default_registry.create(name)
+    endpoint = EndpointConfig(
+        provider="opencode-go",
+        base_url="https://opencode.ai/inference/go/openai/v1",
+        api_key_env="TEST_GATEWAY_KEY",
+        wire_api="chat",
+    )
+    trial = task(
+        tmp_path, auth_mode=AuthMode.API_KEY, model="opencode-go/org/model", endpoint=endpoint
+    )
+    runner = StubRunner(stdout)
+    result = adapter.run(trial, runner)
+    assert result.succeeded
+    tokens = result.usage.tokens
+    assert (tokens.input_tokens.value, tokens.output_tokens.value, tokens.total_tokens.value) == (
+        111,
+        22,
+        133,
+    )
+    assert tokens.cached_input_tokens.value == 30
+    assert tokens.reasoning_tokens.value == reasoning
+    assert result.usage.turns.value == turns
+    assert result.usage.cost.value is None
+    assert result.reported_model.value == ("org/model" if name == "jcode" else None)
+    assert "<prompt>" in result.command and trial.prompt not in result.command
+    env = runner.calls[0]["env"]
+    if name == "mimo":
+        provider = json.loads(env["MIMOCODE_CONFIG_CONTENT"])["provider"]["bench"]
+        assert provider["options"] == {
+            "baseURL": endpoint.base_url,
+            "apiKey": "{env:TEST_GATEWAY_KEY}",
+        }
+        assert provider["models"]["org/model"]["headers"] == {"x-opencode-session": "t1"}
+    elif name == "jcode":
+        provider = tomllib.loads(env["AICSBENCH_AGENT_CONFIG"])["providers"]["aicsbench"]
+        assert provider["base_url"] == endpoint.base_url
+        assert provider["api_key_env"] == endpoint.api_key_env
+        assert provider["models"] == [{"id": "org/model"}]
+    else:
+        config = json.loads(env["AICSBENCH_ZCODE_CONFIG"])["config"]
+        provider = config["providerConfigRules"]["providerRules"][0]["config"]
+        assert provider["api"]["baseUrl"] == endpoint.base_url
+        assert provider["access"] == {"type": "api-key"}
+        assert config["defaultModelSelection"]["modelId"] == "org/model"
+
+
+def test_mimo_fails_on_provider_error_even_when_cli_exits_zero(tmp_path: Path) -> None:
+    runner = StubRunner(
+        '{"type":"error","error":{"data":{"message":"Unauthorized","statusCode":401}}}'
+    )
+    trial = task(
+        tmp_path,
+        model="some-model",
+        auth_mode=AuthMode.API_KEY,
+        endpoint=EndpointConfig(
+            provider="gateway",
+            base_url="https://example.test/v1",
+            api_key_env="TEST_GATEWAY_KEY",
+        ),
+    )
+    result = default_registry.create("mimo").run(trial, runner)
+    assert result.exit_code == 0 and not result.succeeded
+    assert result.error == "Unauthorized (HTTP 401)"
 
 
 @pytest.mark.parametrize(

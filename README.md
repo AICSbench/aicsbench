@@ -72,7 +72,7 @@ aicsbench dashboard --port 8765
 In results, the agent CLI is called the **harness** (`claude`, `codex`,
 `commandcode`, `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `grok`,
 `pi`, `qwen`, `goose`, `vibe`, `mini`, `cline`, `dsh`, `kimi`, `continue`,
-`aider`, `junie`, `trae`, `codebuddy`, `xkcode`);
+`aider`, `junie`, `trae`, `codebuddy`, `xkcode`, `mimo`, `jcode`, `zcode`);
 `--by harness_version` compares the versions it reported, and `--by` takes up
 to three comma-separated dimensions.
 `--tasks` (alias `--matrix`) compares the same groups across several tasks: one
@@ -283,6 +283,7 @@ examples/gateway-junie-trae-codebuddy.yaml Example gateway experiment (Junie + T
 examples/gateway-grok.yaml Example gateway experiment (Grok Build BYOK)
 examples/gateway-vibe-mini-cline.yaml Example gateway experiment (Vibe + mini-SWE-agent + Cline)
 examples/gateway-xkcode.yaml Example gateway experiment (xKCode)
+examples/gateway-mimo-jcode-zcode.yaml Example OpenCode Go experiment (MiMo Code + jcode + Z.ai ZCode)
 tests/                   Unit tests (pytest); tests/integration needs Docker
 ```
 

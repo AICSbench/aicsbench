@@ -115,6 +115,16 @@ HARNESSES: tuple[Harness, ...] = (
     _npm("kimi", "KimiCodeAdapter", "gateway", "@moonshot-ai/kimi-code"),
     _npm("continue", "ContinueAdapter", "gateway", "@continuedev/cli"),
     _npm("xkcode", "XKcodeAdapter", "xkcode", "@xkiro/code"),
+    _npm("mimo", "MimoAdapter", "mimo", "@mimo-ai/cli"),
+    Harness(
+        "jcode",
+        "JcodeAdapter",
+        "jcode",
+        "github-release",
+        "1jehuang/jcode",
+        tag_prefix="v",
+        assets=("jcode-linux-x86_64.tar.gz", "jcode-linux-aarch64.tar.gz"),
+    ),
     Harness(
         "vibe",
         "VibeAdapter",
@@ -174,6 +184,7 @@ MANUAL: dict[str, str] = {
         "the pin is a release id with per-architecture SHA-512 digests from "
         "the release manifest; bump and re-verify them by hand"
     ),
+    "zcode": "the Linux build uses a source tag and a separate CLI version; bump both by hand",
 }
 """Registered harnesses this script deliberately leaves to a human, and why."""
 
