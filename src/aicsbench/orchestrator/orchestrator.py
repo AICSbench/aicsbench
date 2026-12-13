@@ -409,11 +409,6 @@ class BenchmarkOrchestrator:
                 self.store.save_checkpoint(run_id, checkpoint)
                 self.store.save_manifest(manifest)
             elif extending:
-                if not checkpoint.paused:
-                    remaining = [t for t in plan.trials if t.trial_id not in results]
-                    if remaining:
-                        self._require_preflight(plan.model_copy(update={"trials": remaining}))
-                        self.environment.check()
                 self.store.save_manifest(manifest)
             summary = self._execute(
                 plan,
@@ -424,6 +419,7 @@ class BenchmarkOrchestrator:
                 results,
                 on_trial_complete,
                 security=security,
+                recovering=additions is None,
             )
             if checkpoint.extension_manifest is not None and not summary.paused:
                 checkpoint.extension_manifest = None
@@ -447,6 +443,7 @@ class BenchmarkOrchestrator:
         on_trial_complete: TrialCallback | None,
         *,
         security: SecuritySettings | None = None,
+        recovering: bool = False,
     ) -> RunSummary:
         retry_ids = {
             key for key, result in results.items() if result.status is TrialStatus.RATE_LIMITED
@@ -454,7 +451,7 @@ class BenchmarkOrchestrator:
         outstanding = [
             t for t in plan.trials if t.trial_id not in results or t.trial_id in retry_ids
         ]
-        if checkpoint.paused and outstanding:
+        if recovering and outstanding:
             self._require_preflight(plan.model_copy(update={"trials": outstanding}))
             self.environment.check()
         remaining = iter(outstanding)

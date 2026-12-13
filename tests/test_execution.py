@@ -193,6 +193,32 @@ def test_resume_interrupted_extension_preserves_attempt(env_settings: PlatformSe
     assert (path / "retained.txt").read_text() == "first attempt"
 
 
+def test_resume_extension_checks_credentials_after_interrupted_pause(
+    env_settings: PlatformSettings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = build(env_settings, FakeEnvironment()).run(experiment())
+    runner = build(env_settings, FakeEnvironment(agent_exit=1, agent_stderr="usage limit"))
+    save_checkpoint = runner.store.save_checkpoint
+
+    with monkeypatch.context() as mp:
+
+        def interrupt_pause(run_id: str, checkpoint: Any) -> None:
+            if checkpoint.paused:
+                raise KeyboardInterrupt
+            save_checkpoint(run_id, checkpoint)
+
+        mp.setattr(runner.store, "save_checkpoint", interrupt_pause)
+        additions = experiment(agents=[AgentSelection(agent="costly", model="m2")])
+        with pytest.raises(KeyboardInterrupt):
+            runner.extend(original.run_id, additions)
+
+    with monkeypatch.context() as mp:
+        mp.delenv(FAKE_TOKEN_ENV)
+        with pytest.raises(PlanningError, match=FAKE_TOKEN_ENV):
+            build(env_settings, FakeEnvironment()).resume(original.run_id)
+    assert build(env_settings, FakeEnvironment()).resume(original.run_id).by_status == {"passed": 2}
+
+
 def probe_stack_settings(
     settings: PlatformSettings, tmp_path: Path, probes: str
 ) -> PlatformSettings:
