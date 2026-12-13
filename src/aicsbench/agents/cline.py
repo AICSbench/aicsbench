@@ -255,6 +255,7 @@ class ClineAdapter(CliAgentAdapter):
             "provider": provider,
             "model": task.model,
             "baseUrl": _provider_base_url(endpoint, wire),
+            **({"headers": task.opencode_go_headers} if task.opencode_go_headers else {}),
         }
         return {
             "version": 1,

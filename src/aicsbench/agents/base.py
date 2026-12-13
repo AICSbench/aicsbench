@@ -103,6 +103,12 @@ class AgentTask(BaseModel):
     )
     options: dict[str, Any] = Field(default_factory=dict)
 
+    @property
+    def opencode_go_headers(self) -> dict[str, str]:
+        if self.endpoint is not None and self.endpoint.provider == "opencode-go":
+            return {"x-opencode-session": self.trial_id}
+        return {}
+
 
 class AgentRunResult(BaseModel):
     """Normalized outcome of one agent execution, plus the raw provider data."""

@@ -145,6 +145,14 @@ class TraeAgentAdapter(CliAgentAdapter):
                 "'pydantic==2.11.7' 'docker>=7.1.0' 'pexpect>=4.9.0' "
                 "'trae-agent @ git+https://github.com/bytedance/trae-agent.git"
                 f"@{self.cli_version}'",
+                # The pinned client does not expose the SDK's default_headers in YAML.
+                "f=/opt/trae/lib/python3.12/site-packages/trae_agent/utils/"
+                "llm_clients/anthropic_client.py; "
+                "grep -q 'api_key=self.api_key, base_url=self.base_url$' \"$f\" && "
+                "sed -i '/^import json$/a import os' \"$f\" && "
+                "sed -i 's/api_key=self.api_key, base_url=self.base_url$/&,\\\n"
+                '            default_headers={"x-opencode-session": session} if '
+                '(session := os.getenv("AICSBENCH_OPENCODE_SESSION")) else None/\' "$f"',
                 "ln -sf /opt/trae/bin/trae-cli /usr/local/bin/trae-cli",
                 "trae-cli --version || true",
             ],
@@ -209,7 +217,10 @@ class TraeAgentAdapter(CliAgentAdapter):
         if task.endpoint is None:
             return {}
         provider = self.provider(task.endpoint)
-        return {_BASE_URL_ENV[provider]: self.sdk_base_url(task.endpoint, provider)}
+        env = {_BASE_URL_ENV[provider]: self.sdk_base_url(task.endpoint, provider)}
+        if provider == "anthropic" and task.opencode_go_headers:
+            env["AICSBENCH_OPENCODE_SESSION"] = task.trial_id
+        return env
 
     def provider(self, endpoint: EndpointConfig) -> str:
         """The Trae provider that speaks the endpoint's wire format."""

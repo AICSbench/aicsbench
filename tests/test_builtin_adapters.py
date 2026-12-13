@@ -213,6 +213,21 @@ def test_new_harness_gateway_route(tmp_path: Path, name: str, protocol: str, rou
         assert value in invocation
 
 
+def test_kimi_opencode_go_config_sends_trial_session(tmp_path: Path) -> None:
+    endpoint = EndpointConfig(
+        provider="opencode-go",
+        base_url="https://opencode.ai/inference/go/anthropic",
+        api_key_env="TEST_GATEWAY_KEY",
+        wire_api="anthropic",
+    )
+    trial = task(tmp_path, auth_mode=AuthMode.API_KEY, model="gateway-model", endpoint=endpoint)
+    adapter = default_registry.create("kimi")
+    config = tomllib.loads(adapter.endpoint_env(trial)["AICSBENCH_AGENT_CONFIG"])
+    assert config["providers"]["aicsbench"]["custom_headers"] == {
+        "x-opencode-session": trial.trial_id
+    }
+
+
 def test_dsh_sums_step_usage_and_handles_failed_auth(tmp_path: Path) -> None:
     adapter = default_registry.create("dsh")
     t = task(tmp_path, auth_mode=AuthMode.API_KEY)
@@ -2508,6 +2523,22 @@ def test_grok_messages_backend_adds_anthropic_headers(tmp_path: Path) -> None:
     assert headers["anthropic-version"] == "AICSBENCH_GROK_ANTHROPIC_VERSION"
     with_endpoint = task(tmp_path, model="m", endpoint=endpoint, auth_mode=AuthMode.API_KEY)
     assert adapter.endpoint_env(with_endpoint)["AICSBENCH_GROK_ANTHROPIC_VERSION"] == ("2023-06-01")
+    assert "x-opencode-session" not in headers
+
+
+@pytest.mark.parametrize("suffix", ["", "/v1"])
+def test_grok_opencode_go_messages_sends_trial_session(tmp_path: Path, suffix: str) -> None:
+    base_url = "https://opencode.ai/inference/go/anthropic"
+    endpoint = EndpointConfig(
+        provider="opencode-go", base_url=base_url + suffix, api_key_env="TEST_GATEWAY_KEY"
+    )
+    adapter = GrokAdapter({"api_backend": "messages"})
+    trial = task(tmp_path, auth_mode=AuthMode.API_KEY, model="m", endpoint=endpoint)
+    entry = tomllib.loads(adapter.config_toml(trial))["model"]["m"]
+    assert entry["base_url"] == base_url + "/v1"
+    assert adapter.endpoint_env(trial)[entry["env_http_headers"]["x-opencode-session"]] == (
+        trial.trial_id
+    )
 
 
 def test_grok_chat_backend_sends_no_anthropic_headers(tmp_path: Path) -> None:
