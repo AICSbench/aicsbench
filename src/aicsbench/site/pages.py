@@ -48,13 +48,16 @@ _HARNESS_LABELS = {
     "continue": "Continue CLI",
     "dsh": "DeepSeek Harness",
     "goose": "Goose",
+    "jcode": "jcode",
     "junie": "Junie",
     "kimi": "Kimi Code CLI",
+    "mimo": "MiMo Code",
     "opencode": "OpenCode",
     "pi": "Pi",
     "qwen": "Qwen Code",
     "trae": "Trae Agent",
     "xkcode": "xKCode",
+    "zcode": "Z.ai ZCode",
 }
 _MODEL_LABELS = {"gpt-6-luna": "GPT-6 Luna"}
 _STACK_LABELS = {

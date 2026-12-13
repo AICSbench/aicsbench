@@ -30,6 +30,7 @@ from aicsbench.agents.opencode import (
 from aicsbench.agents.pi import PiAdapter
 from aicsbench.agents.qwen import QwenCodeAdapter
 from aicsbench.agents.trae import TraeAgentAdapter
+from aicsbench.agents.zcode import ZcodeAdapter
 from aicsbench.cli.app import app
 from aicsbench.comparison import compare_trials
 from aicsbench.config import AgentSelection, EndpointConfig, ExperimentConfig, SpecCatalog
@@ -345,7 +346,20 @@ def test_copilot_endpoint_selection_requires_a_model() -> None:
 
 
 @pytest.mark.parametrize(
-    "agent", ["grok", "pi", "qwen", "goose", "junie", "trae", "codebuddy", "xkcode"]
+    "agent",
+    [
+        "grok",
+        "pi",
+        "qwen",
+        "goose",
+        "junie",
+        "trae",
+        "codebuddy",
+        "xkcode",
+        "jcode",
+        "mimo",
+        "zcode",
+    ],
 )
 def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> None:
     with pytest.raises(ValueError, match=f"a {agent} selection with an endpoint"):
@@ -363,6 +377,9 @@ def test_new_harnesses_need_an_explicit_model_with_an_endpoint(agent: str) -> No
         ("dsh", "gemini", True),
         ("xkcode", "responses", False),
         ("xkcode", "anthropic", False),
+        ("jcode", "responses", False),
+        ("mimo", "anthropic", False),
+        ("zcode", "gemini", False),
     ],
 )
 def test_gateway_harness_endpoint_protocol(agent: str, wire: str, supported: bool) -> None:
@@ -449,6 +466,16 @@ def test_qwen_endpoint_auth_renames_the_gateway_key() -> None:
 
 
 # -- auth resolution with an explicit provider key -----------------------------
+
+
+def test_zcode_resolves_endpoint_auth_without_native_api_key(env_settings: Any) -> None:
+    orchestrator = build(env_settings, FakeEnvironment())
+    orchestrator.registry.register(ZcodeAdapter)
+    agent_selection = AgentSelection.model_validate(selection("zcode", "deepseek-v4.1-flash"))
+    auth = orchestrator.resolve_auth(agent_selection, AuthMode.API_KEY)
+    assert auth.env == [KEY_ENV]
+    assert auth.env_from == {}
+    assert auth.files == []
 
 
 def test_resolve_auth_drops_the_adapter_api_key_from_explicit_auth(

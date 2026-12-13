@@ -37,8 +37,10 @@ from aicsbench.agents import (  # noqa: E402, F401
     gateway,
     goose,
     grok,
+    jcode,
     junie,
     kilo,
+    mimo,
     mini_swe,
     opencode,
     pi,
@@ -46,4 +48,5 @@ from aicsbench.agents import (  # noqa: E402, F401
     trae,
     vibe,
     xkcode,
+    zcode,
 )

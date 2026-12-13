@@ -14,14 +14,14 @@ Every Monday the `Upgrade harness versions` workflow runs
 `scripts/upgrade_harnesses.py`, which looks up each harness's newest upstream
 release (npm, PyPI, GitHub releases or commits, Cursor's install script) and
 keeps one pull request open with the bumped pins, docs and test literals. It
-never merges: the re-check above and a smoke test still decide. Grok Build and
-`agy` are bumped by hand. Run the script without `--write` to see what it
+never merges: the re-check above and a smoke test still decide. Grok Build,
+`agy`, and Z.ai ZCode are bumped by hand. Run the script without `--write` to see what it
 would change.
 
 In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 `agy`, `opencode`, `amp`, `copilot`, `kilo`, `cursor`, `grok`, `pi`, `qwen`,
 `goose`, `vibe`, `mini`, `cline`, `dsh`, `kimi`, `continue`, `aider`, `junie`,
-`trae`, `codebuddy`, `xkcode`) is the
+`trae`, `codebuddy`, `xkcode`, `mimo`, `jcode`, `zcode`) is the
 **harness**, and its pinned CLI version is the **harness version**.
 
 | | Claude Code | Codex CLI | OpenCode | Amp |
@@ -915,6 +915,36 @@ trial the clock ended while the CLI was still retrying a fatal limit pauses
 the run and is retried on resume, like any other quota stop. A rejected
 key (401) exits 1 with an empty stdout, and the provider error dump on stderr
 fails the trial as an agent error.
+
+## MiMo Code, jcode, and Z.ai ZCode
+
+Use `mimo`, `jcode`, or `zcode` with an API-key `endpoint` and an explicit
+Chat Completions model. The adapters accept a bare model ID or strip a matching
+`<endpoint.provider>/` prefix. See [the OpenCode Go example](../examples/gateway-mimo-jcode-zcode.yaml).
+Z.ai ZCode is a separate CLI from xKiro xKCode (`xkcode`).
+
+| Harness | Pin and headless mode | OpenCode Go session |
+| --- | --- | --- |
+| MiMo Code | `@mimo-ai/cli` `0.1.18`, `mimo run --format json` | Sends the trial ID as `x-opencode-session` in the generated model config |
+| jcode | `1.7.0` Linux release, `jcode run --json --no-update` | The CLI sends its own `x-opencode-session` for `opencode.ai` hosts; a proxy on a different domain does not get it automatically |
+| Z.ai ZCode | CLI `0.18.0` built from source tag `v4.0.0` on Linux, `zcode --prompt ... --json --mode yolo` | Sends native `x-session-id`, which [OpenCode Go recognizes](https://opencode.ai/docs/go/#where-can-i-use-it) |
+
+MiMo Code and jcode reference the endpoint key by environment variable name.
+ZCode requires the key in its provider file, so the adapter reads it inside
+the container, writes a private copy outside the workspace, and removes it
+with the trial's temporary state. None of the three put the key in argv.
+
+| Reported metric | MiMo Code | jcode | Z.ai ZCode |
+| --- | --- | --- | --- |
+| Input, output and cached input | Step totals; adds cache reads and writes to input and reasoning to output | Run usage; input already includes cached input | Run usage; input already includes cached input |
+| Reasoning tokens | Yes | Unavailable | Yes |
+| Turns | Model steps | Unavailable | Model requests |
+| Model | Unavailable | CLI `model` field | Unavailable |
+| Gateway charges | Unavailable | Unavailable | Unavailable |
+
+MiMo Code can emit a provider error event and still exit zero. A sustained
+429 can result in a timeout with no visible rate-limit message. jcode and
+ZCode can report 429 on stderr; ZCode can keep retrying until the trial timeout.
 
 ## Not yet supported
 

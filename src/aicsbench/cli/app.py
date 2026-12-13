@@ -176,8 +176,13 @@ def agents(
             if auth not in caps.supported_auth_modes:
                 status = f"{auth.value} not supported"
             else:
-                missing = adapter.default_auth(auth).missing()
-                status = "found" if not missing else "; ".join(missing)
+                try:
+                    default = adapter.default_auth(auth)
+                except ConfigurationError as exc:
+                    status = str(exc)
+                else:
+                    missing = default.missing()
+                    status = "found" if not missing else "; ".join(missing)
         table.add_row(
             name,
             adapter.display_name,
@@ -810,7 +815,7 @@ def compare(
             help="Comma-separated dimensions, e.g. stack or stack,model. "
             "Harness is the agent CLI (e.g. claude, codex, commandcode, opencode, "
             "kilo, amp, copilot, cursor, grok, pi, qwen, goose, vibe, mini, cline, "
-            "junie, trae, codebuddy, xkcode).",
+            "junie, trae, codebuddy, xkcode, mimo, jcode, zcode).",
         ),
     ] = "stack",
     run_id: Annotated[Optional[str], typer.Option("--run")] = None,

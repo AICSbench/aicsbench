@@ -1105,7 +1105,12 @@ def _drop_shadowed_api_key(
     is never dropped, including when it reaches the container under a renamed
     variable (Qwen Code reads the gateway key as ``OPENAI_API_KEY``).
     """
-    shadowed = set(adapter.default_auth(AuthMode.API_KEY).env) - {endpoint.api_key_env}
+    try:
+        default_env = adapter.default_auth(AuthMode.API_KEY).env
+    except ConfigurationError:
+        # An endpoint-only adapter without native API-key auth has no key to drop.
+        return auth
+    shadowed = set(default_env) - {endpoint.api_key_env}
     env = [name for name in auth.env if name not in shadowed]
     # A renamed credential carries the endpoint's host variable; it is the
     # gateway key, not a provider key, even if the container name matches.
