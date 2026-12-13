@@ -235,6 +235,11 @@ class VibeAdapter(CliAgentAdapter):
         base_url = endpoint.base_url
         if style == "anthropic":
             base_url = _anthropic_root(endpoint)
+        headers = (
+            f'extra_headers = {{ "x-opencode-session" = {json.dumps(task.trial_id)} }}\n'
+            if task.opencode_go_headers
+            else ""
+        )
         config = (
             f"active_model = {json.dumps(task.model)}\n"
             "\n"
@@ -244,6 +249,7 @@ class VibeAdapter(CliAgentAdapter):
             f"api_key_env_var = {json.dumps(endpoint.api_key_env)}\n"
             f"api_style = {json.dumps(style)}\n"
             'backend = "generic"\n'
+            f"{headers}"
             "\n"
             "[[models]]\n"
             f"name = {json.dumps(task.model)}\n"

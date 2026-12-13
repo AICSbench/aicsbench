@@ -111,6 +111,11 @@ so those use the usual `.../v1` base. Cline appends `/messages` to the base URL
 and accepts the `/v1` form. mini's Messages wire appends `/v1/messages` and
 needs the root like Vibe.
 
+For an endpoint labeled `opencode-go`, Cline, Junie, mini-SWE-agent and Vibe
+send the trial ID as `x-opencode-session`. Trae does the same on its Anthropic
+wire. Each trial keeps one session across requests, including retries, without
+sharing it with parallel trials.
+
 Permission prompts are turned off in every CLI: the trial container is the
 execution boundary and the agent runs as a non-root user. It shares a per-trial
 network with its services and can make outbound HTTPS requests.

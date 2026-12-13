@@ -36,6 +36,37 @@ CHAT = EndpointConfig(
 ROOT = EndpointConfig(provider="mock", base_url="https://gateway.example.com", api_key_env=KEY_ENV)
 
 
+def test_opencode_go_session_is_scoped_to_one_trial(tmp_path: Path) -> None:
+    from aicsbench.agents.junie import JunieAdapter
+    from aicsbench.agents.trae import TraeAgentAdapter
+
+    endpoint = ROOT.model_copy(update={"provider": "opencode-go", "wire_api": "anthropic"})
+    trial = AgentTask(
+        trial_id="t-first",
+        prompt="Build the API",
+        workdir="/workspace",
+        log_dir=tmp_path,
+        timeout_seconds=60,
+        auth_mode=AuthMode.API_KEY,
+        model="deepseek-v4.1-flash",
+        endpoint=endpoint,
+    )
+    cline = ClineAdapter({"wire_api": "messages"})
+    mini = MiniSweAgentAdapter({"wire_api": "messages"})
+    vibe = VibeAdapter({"api_style": "messages"})
+    for current in (trial, trial.model_copy(update={"trial_id": "t-second"})):
+        headers = {"x-opencode-session": current.trial_id}
+        profile = cline.provider_profile(current)
+        assert profile["providers"]["anthropic"]["settings"]["headers"] == headers
+        assert JunieAdapter().model_profile(current)["extraHeaders"] == headers
+        assert f'"x-opencode-session": "{current.trial_id}"' in mini.config(current)
+        assert f'"x-opencode-session" = "{current.trial_id}"' in vibe.provider_config(current)
+        assert (
+            TraeAgentAdapter().endpoint_env(current)["AICSBENCH_OPENCODE_SESSION"]
+            == current.trial_id
+        )
+
+
 class StubRunner:
     """Serves canned files by path, like the container runner would."""
 

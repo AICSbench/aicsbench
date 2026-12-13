@@ -221,6 +221,8 @@ class JunieAdapter(CliAgentAdapter):
             "apiType": JUNIE_WIRE_APIS[wire],
             "apiKey": f"${{{endpoint.api_key_env}}}",
         }
+        if task.opencode_go_headers:
+            profile["extraHeaders"] = task.opencode_go_headers
         if task.reasoning_effort:
             # Declaring the levels keeps a requested effort from being rejected;
             # Junie only sends the reasoning field when one is active.

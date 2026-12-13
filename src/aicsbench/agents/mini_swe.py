@@ -223,6 +223,10 @@ class MiniSweAgentAdapter(CliAgentAdapter):
         lines = [MINI_EXTRA_CONFIG.rstrip()]
         if task.endpoint is not None:
             lines.append(f"  model_class: {json.dumps(MINI_MODEL_CLASSES[self.wire_api(task)])}")
+        if task.opencode_go_headers:
+            lines.extend(
+                ("  model_kwargs:", f"    extra_headers: {json.dumps(task.opencode_go_headers)}")
+            )
         return "\n".join(lines) + "\n"
 
     def endpoint_env(self, task: AgentTask) -> dict[str, str]:
