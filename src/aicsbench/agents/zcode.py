@@ -61,9 +61,7 @@ class ZcodeAdapter(CliAgentAdapter):
         )
 
     def default_auth(self, mode: AuthMode) -> AgentAuthConfig:
-        if mode is not AuthMode.API_KEY:
-            raise ConfigurationError("zcode requires a custom API-key endpoint in a trial")
-        return AgentAuthConfig(mode=mode)
+        raise ConfigurationError("zcode requires a custom API-key endpoint in a trial")
 
     def _config(self, task: AgentTask) -> dict[str, Any]:
         endpoint = task.endpoint

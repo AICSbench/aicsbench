@@ -172,7 +172,8 @@ class AgentAdapter(ABC):
     def default_auth(self, mode: AuthMode) -> AgentAuthConfig:
         """Default host credentials for ``mode`` (env var names / file paths, never values).
 
-        Raise :class:`~aicsbench.errors.ConfigurationError` if the mode is unsupported.
+        Raise :class:`~aicsbench.errors.ConfigurationError` if no default is available,
+        including when the adapter requires a custom endpoint.
         """
 
     def endpoint_auth(self, endpoint: EndpointConfig) -> AgentAuthConfig:

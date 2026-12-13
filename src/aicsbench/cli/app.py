@@ -176,8 +176,13 @@ def agents(
             if auth not in caps.supported_auth_modes:
                 status = f"{auth.value} not supported"
             else:
-                missing = adapter.default_auth(auth).missing()
-                status = "found" if not missing else "; ".join(missing)
+                try:
+                    default = adapter.default_auth(auth)
+                except ConfigurationError as exc:
+                    status = str(exc)
+                else:
+                    missing = default.missing()
+                    status = "found" if not missing else "; ".join(missing)
         table.add_row(
             name,
             adapter.display_name,
