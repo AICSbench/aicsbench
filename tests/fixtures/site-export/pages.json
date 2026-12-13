@@ -1221,7 +1221,8 @@
           "Bring your own credentials. --auth chooses how the harness signs in and never carries a key; without the original subscription, rerun with --auth api_key.",
           "Harness versions follow your aicsbench install. This run used codex 0.167.2, claude 2.1.323 with aicsbench 0.1.0 (3547a18); reproducing it exactly needs that version.",
           "--task runs the catalog's current task. This run used version 2 with acceptance suite bdb9517a; compare them before rerunning.",
-          "This run's manifest does not list its agents or stacks, so they come from the recorded trials."
+          "This run's manifest does not list its agents or stacks, so they come from the recorded trials.",
+          "This run's manifest does not record trials per agent and stack, and its agents ran different numbers of trials, so --trials 3 uses the largest count. Agents that ran fewer will run more trials than they did here."
         ]
       }
     }

@@ -72,6 +72,8 @@ def test_legacy_manifest_builds_the_command_from_the_trials(
     ]  # fmt: skip
     assert block["notes"][0].startswith("Bring your own credentials.")
     assert any("come from the recorded trials" in note for note in block["notes"])
+    # codex ran 3 trials and claude 2, so --trials 3 runs one more claude trial.
+    assert any("--trials 3 uses the largest count" in note for note in block["notes"])
 
 
 def test_recorded_experiment_sets_flags_and_skips_defaults(
@@ -153,12 +155,19 @@ def test_settings_without_a_flag_use_the_recorded_configuration(
 ) -> None:
     set_experiment(
         fixture_data,
-        {"task": "task-management-api", "agents": [{"agent": "claude", **agent}], **extra},
+        {
+            "task": "task-management-api",
+            "agents": [{"agent": "claude", **agent}],
+            "stacks": ["fastapi"],
+            **extra,
+        },
     )
     block = reproduce_of(fixture_data, tmp_path / "out")
     assert block["kind"] == "config"
     assert "jq '.experiment' manifest.json > experiment.json" in block["text"]
-    assert command_args(block["text"])[-4:] == ["--config", "experiment.json", "--seed", "7"]
+    assert command_args(block["text"])[-6:] == [
+        "--config", "experiment.json", "--seed", "7", "--auth", "subscription",
+    ]  # fmt: skip
     assert any(setting in note for note in block["notes"])
     assert any(note.startswith("Read experiment.json before you run it") for note in block["notes"])
 
@@ -186,6 +195,70 @@ def test_custom_endpoint_runs_point_to_the_readers_own_gateway(
     gateway = next(note for note in block["notes"] if "custom endpoint" in note)
     assert "api_key_env" in gateway
     assert "examples" in gateway
+
+
+def saved_experiment(text: str, experiment: dict[str, Any]) -> dict[str, Any]:
+    """What the block's jq line writes to experiment.json for this recorded experiment."""
+    jq = next(line for line in text.splitlines() if line.startswith("jq "))
+    query = shlex.split(jq)[1]
+    assert query.startswith(".experiment")
+    fill = query.removeprefix(".experiment").removeprefix(" + ")
+    return {**experiment, **(json.loads(fill) if fill else {})}
+
+
+def test_config_fills_agents_and_stacks_a_legacy_manifest_omits(
+    fixture_data: Path, tmp_path: Path
+) -> None:
+    from aicsbench.config.experiment import ExperimentConfig
+
+    experiment = {"task": "task-management-api", "labels": {"team": "a"}}
+    set_experiment(
+        fixture_data, experiment, Path("submissions/task-management-api/run-verified-001")
+    )
+    block = reproduce_of(fixture_data, tmp_path / "out", "/runs/run-verified-001/")
+    assert block["kind"] == "config"
+    saved = ExperimentConfig.model_validate(saved_experiment(block["text"], experiment))
+    assert [(a.agent, a.model) for a in saved.agents] == [
+        ("codex", "gpt-6-luna"),
+        ("claude", "claude-opus-5-5"),
+    ]
+    assert saved.stacks == ["fastapi"]
+    assert saved.labels == {"team": "a"}
+    assert any("come from the recorded trials" in note for note in block["notes"])
+
+
+def test_config_keeps_the_recorded_auth_mode(fixture_data: Path, tmp_path: Path) -> None:
+    manifest_path = fixture_data / BUNDLE / "manifest.json"
+    manifest = json.loads(manifest_path.read_bytes())
+    manifest["auth_mode"] = "api_key"
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    set_experiment(
+        fixture_data,
+        {"task": "task-management-api", "agents": [{"agent": "claude"}], "stacks": ["fastapi"],
+         "timeouts": {"agent_seconds": 60}},
+    )  # fmt: skip
+    block = reproduce_of(fixture_data, tmp_path / "out")
+    args = command_args(block["text"])
+    assert args[args.index("--auth") + 1] == "api_key"
+
+
+def test_a_comma_in_a_trial_model_uses_a_configuration(tmp_path: Path) -> None:
+    from aicsbench.config.experiment import ExperimentConfig
+
+    data = tmp_path / "data"
+    data.mkdir()
+    write_bundle(
+        data,
+        [make_trial("run-community-001", 1, harness="claude", harness_version="1.0", model="a,b")],
+    )
+    experiment = {"task": "task-management-api"}
+    set_experiment(data, experiment)
+    block = reproduce_of(data, tmp_path / "out")
+    assert block["kind"] == "config"
+    assert "--agents" not in block["text"]
+    saved = ExperimentConfig.model_validate(saved_experiment(block["text"], experiment))
+    assert [(a.agent, a.model) for a in saved.agents] == [("claude", "a,b")]
+    assert any("a model ID containing a comma" in note for note in block["notes"])
 
 
 @pytest.fixture

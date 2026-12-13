@@ -10,6 +10,7 @@ custom-endpoint run says that the reader must bring their own gateway.
 
 from __future__ import annotations
 
+import json
 import re
 import shlex
 from collections import Counter
@@ -76,19 +77,19 @@ def _has_endpoint(experiment: dict[str, Any], bundle: Bundle) -> bool:
     return recorded or any(trial.agent.endpoint_host for trial in bundle.trials)
 
 
-def _agents(experiment: dict[str, Any], bundle: Bundle) -> tuple[list[str], bool]:
-    """``agent[:model]`` specs, and whether they came from the trials instead of the manifest."""
+def _agents(
+    experiment: dict[str, Any], bundle: Bundle
+) -> tuple[list[tuple[str, str | None]], bool]:
+    """``(agent, model)`` pairs, and whether they came from the trials instead of the manifest."""
     agents = experiment.get("agents")
-    specs = [
-        _agent_spec(agent["agent"], agent.get("model"))
+    recorded = [
+        (agent["agent"], model if isinstance(model := agent.get("model"), str) else None)
         for agent in (agents if isinstance(agents, list) else [])
         if isinstance(agent, dict) and isinstance(agent.get("agent"), str)
     ]
-    if specs:
-        return list(dict.fromkeys(specs)), False
-    from_trials = [
-        _agent_spec(trial.agent.name, trial.agent.requested_model) for trial in bundle.trials
-    ]
+    if recorded:
+        return list(dict.fromkeys(recorded)), False
+    from_trials = [(trial.agent.name, trial.agent.requested_model) for trial in bundle.trials]
     return list(dict.fromkeys(from_trials)), True
 
 
@@ -100,16 +101,23 @@ def _stacks(experiment: dict[str, Any], bundle: Bundle) -> tuple[list[str], bool
     return list(dict.fromkeys(trial.environment.stack for trial in bundle.trials)), True
 
 
-def _trials(experiment: dict[str, Any], bundle: Bundle) -> int | None:
-    """Trials per agent and stack: the recorded value, else the largest recorded count."""
+def _trials(experiment: dict[str, Any], bundle: Bundle) -> tuple[int | None, bool]:
+    """Trials per agent and stack, and whether the recorded counts differ.
+
+    The recorded value when there is one; otherwise the largest count among the
+    recorded trials, which runs more trials than the original for any agent and
+    stack that had fewer.
+    """
     recorded = experiment.get("trials")
     if type(recorded) is int and recorded >= 1:
-        return recorded
+        return recorded, False
     counts = Counter(
         (trial.agent.name, trial.agent.requested_model, trial.environment.stack)
         for trial in bundle.trials
     )
-    return max(counts.values()) if counts else None
+    if not counts:
+        return None, False
+    return max(counts.values()), len(set(counts.values())) > 1
 
 
 def _harness_versions(bundle: Bundle) -> str:
@@ -152,15 +160,40 @@ def build_reproduce(bundle: Bundle) -> Reproduce:
         f"with acceptance suite {suite}; compare them before rerunning.",
     ]
 
+    agents, agents_from_trials = _agents(experiment, bundle)
+    stacks, stacks_from_trials = _stacks(experiment, bundle)
     config_only = _config_only(experiment)
+    if agents_from_trials and any(model and "," in model for _, model in agents):
+        config_only.append("a model ID containing a comma")
     endpoint = _has_endpoint(experiment, bundle)
+    from_trials_note = (
+        "This run's manifest does not list its agents or stacks, so they come from the "
+        "recorded trials."
+    )
     kind: ReproduceKind
     if endpoint or config_only:
         kind = "gateway" if endpoint else "config"
+        # ExperimentConfig requires agents and stacks, which an older manifest may
+        # not record: fill them from the trials and keep what it does record.
+        fill: dict[str, Any] = {}
+        if agents_from_trials:
+            fill["agents"] = [
+                {"agent": agent, **({"model": model} if model else {})} for agent, model in agents
+            ]
+        if stacks_from_trials:
+            fill["stacks"] = stacks
+        query = shlex.quote(f".experiment + {json.dumps(fill)}") if fill else "'.experiment'"
         body = [
             '# Save the "experiment" object of this run\'s manifest.json as experiment.json:',
-            "jq '.experiment' manifest.json > experiment.json",
-            _lines([RUN, "--config experiment.json", f"--seed {manifest.seed}"]),
+            f"jq {query} manifest.json > experiment.json",
+            _lines(
+                [
+                    RUN,
+                    "--config experiment.json",
+                    f"--seed {manifest.seed}",
+                    f"--auth {shlex.quote(manifest.auth_mode.value)}",
+                ]
+            ),
         ]
         notes.insert(
             0,
@@ -174,8 +207,10 @@ def build_reproduce(bundle: Bundle) -> Reproduce:
         if config_only:
             notes.append(
                 "Some recorded settings have no command-line flag, so the command runs the "
-                f"recorded configuration: {', '.join(config_only)}."
+                f"recorded configuration: {', '.join(dict.fromkeys(config_only))}."
             )
+        if fill:
+            notes.append(from_trials_note)
         if endpoint:
             notes.append(
                 "This run went through a custom endpoint. The public manifest replaces a "
@@ -185,14 +220,12 @@ def build_reproduce(bundle: Bundle) -> Reproduce:
             )
         return Reproduce(kind=kind, text="\n".join([*header, *body]), notes=notes)
 
-    agents, agents_from_trials = _agents(experiment, bundle)
-    stacks, stacks_from_trials = _stacks(experiment, bundle)
-    trials = _trials(experiment, bundle)
+    trials, uneven_trials = _trials(experiment, bundle)
     tooling = experiment.get("tooling")
     mode = tooling.get("mode") if isinstance(tooling, dict) else None
     args = [
         RUN,
-        f"--agents {shlex.quote(','.join(agents))}",
+        f"--agents {shlex.quote(','.join(_agent_spec(a, m) for a, m in agents))}",
         f"--task {shlex.quote(task)}",
         f"--stacks {shlex.quote(','.join(stacks))}",
     ]
@@ -218,8 +251,11 @@ def build_reproduce(bundle: Bundle) -> Reproduce:
         "carries a key; without the original subscription, rerun with --auth api_key.",
     )
     if agents_from_trials or stacks_from_trials:
+        notes.append(from_trials_note)
+    if uneven_trials:
         notes.append(
-            "This run's manifest does not list its agents or stacks, so they come from the "
-            "recorded trials."
+            f"This run's manifest does not record trials per agent and stack, and its agents "
+            f"ran different numbers of trials, so --trials {trials} uses the largest count. "
+            "Agents that ran fewer will run more trials than they did here."
         )
     return Reproduce(kind="command", text="\n".join([*header, _lines(args)]), notes=notes)
