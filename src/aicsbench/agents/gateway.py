@@ -9,7 +9,7 @@ from typing import Any, ClassVar
 
 import yaml
 
-from aicsbench.agents.base import AgentCapabilities, AgentTask
+from aicsbench.agents.base import AgentCapabilities, AgentRunResult, AgentTask
 from aicsbench.agents.cli import (
     CliAgentAdapter,
     ParsedOutput,
@@ -20,10 +20,45 @@ from aicsbench.agents.cli import (
 from aicsbench.agents.registry import register_agent
 from aicsbench.config.auth import AgentAuthConfig
 from aicsbench.config.experiment import GATEWAY_WIRE_APIS
-from aicsbench.environment.base import AgentImageLayer, CommandResult
+from aicsbench.environment.base import AgentImageLayer, CommandResult, CommandRunner
 from aicsbench.errors import ConfigurationError
 from aicsbench.models.enums import AuthMode
 from aicsbench.models.metrics import Metric, TokenUsage, UsageMetrics
+
+_SESSION_USAGE = """
+const fs = require('node:fs');
+const [home, agent] = process.argv.slice(1);
+const rows = [];
+for (const path of fs.globSync(agent === 'kimi'
+    ? 'sessions/*/session_*/agents/*/wire.jsonl' : 'sessions/*.json', {cwd: home})) {
+  const text = fs.readFileSync(`${home}/${path}`, 'utf8');
+  if (agent === 'kimi') {
+    for (const line of text.split('\\n')) {
+      if (!line) continue;
+      let event;
+      try { event = JSON.parse(line); } catch { continue; }
+      if (event.type !== 'usage.record') continue;
+      const u = event.usage;
+      rows.push([u.inputOther + u.inputCacheRead + u.inputCacheCreation,
+                 u.output, u.inputCacheRead]);
+    }
+  } else {
+    for (const {message} of JSON.parse(text).history ?? []) {
+      if (message?.role !== 'assistant' || !message.usage) continue;
+      const u = message.usage;
+      const details = u.prompt_tokens_details;
+      rows.push([u.prompt_tokens, u.completion_tokens,
+                 details?.cached_tokens ?? details?.cache_read_tokens]);
+    }
+  }
+}
+if (rows.length) {
+  const [input, output, cache] = [0, 1, 2].map(i =>
+    rows.every(row => Number.isSafeInteger(row[i]) && row[i] >= 0)
+      ? rows.reduce((sum, row) => sum + row[i], 0) : null);
+  console.log(JSON.stringify({input, output, cache}));
+}
+"""
 
 
 class _GatewayCLI(CliAgentAdapter):
@@ -87,14 +122,19 @@ class _GatewayCLI(CliAgentAdapter):
     def endpoint_env(self, task: AgentTask) -> dict[str, str]:
         return {"AICSBENCH_AGENT_CONFIG": self.config(task)}
 
-    def with_config(self, *args: str) -> list[str]:
+    def with_config(self, *args: str, keep_session: bool = False) -> list[str]:
         # The config contains key references only. A private home keeps it and the CLI's
         # session state out of the workspace; the trap also cleans up on ordinary exits.
         directory = str(PurePosixPath(self.config_path).parent)
+        home_setup = (
+            'home="$AICSBENCH_SESSION_HOME"; unset AICSBENCH_SESSION_HOME; '
+            if keep_session
+            else "home=$(mktemp -d); trap 'rm -rf \"$home\"' EXIT; "
+        )
         return [
             "sh",
             "-c",
-            "set -eu; home=$(mktemp -d); trap 'rm -rf \"$home\"' EXIT; "
+            f"set -eu; {home_setup}"
             f'mkdir -p "$home/{directory}"; '
             f'printf %s "$AICSBENCH_AGENT_CONFIG" > "$home/{self.config_path}"; '
             f'unset AICSBENCH_AGENT_CONFIG; export {self.config_home_env}="$home"; '
@@ -108,6 +148,55 @@ class _GatewayCLI(CliAgentAdapter):
 
     def reported_failure(self, parsed: ParsedOutput, result: CommandResult) -> bool:
         return bool(parsed.errors)
+
+
+class _SessionUsageCLI(_GatewayCLI):
+    def capabilities(self) -> AgentCapabilities:
+        return super().capabilities().model_copy(update={"reports_token_usage": True})
+
+    def run(self, task: AgentTask, runner: CommandRunner) -> AgentRunResult:
+        directory = runner.run(
+            ["mktemp", "-d", "/tmp/aicsbench-session.XXXXXXXX"], timeout_seconds=10
+        )
+        home = directory.stdout.strip()
+        if not directory.ok or not home.startswith("/tmp/aicsbench-session."):
+            raise RuntimeError("could not create the agent session directory")
+        task = task.model_copy(update={"env": {**task.env, "AICSBENCH_SESSION_HOME": home}})
+        try:
+            result = super().run(task, runner)
+            collected = runner.run(
+                ["/opt/agent-node/bin/node", "-e", _SESSION_USAGE, home, self.name],
+                timeout_seconds=15,
+            )
+            if collected.ok:
+                usage = self.parse_output(collected.stdout).raw
+                if usage:
+                    result.usage.tokens = self._session_tokens(usage)
+            return result
+        finally:
+            runner.run(["rm", "-rf", "--", home], timeout_seconds=10)
+
+    def parse_output(self, stdout: str) -> ParsedOutput:
+        try:
+            raw = json.loads(stdout)
+        except ValueError:
+            return ParsedOutput()
+        return ParsedOutput(raw if isinstance(raw, dict) else {})
+
+    @staticmethod
+    def _session_tokens(usage: dict[str, Any]) -> TokenUsage:
+        input_count = int_or_none(usage.get("input"))
+        output_count = int_or_none(usage.get("output"))
+        return TokenUsage(
+            input_tokens=token_metric(input_count),
+            output_tokens=token_metric(output_count),
+            cached_input_tokens=token_metric(int_or_none(usage.get("cache"))),
+            total_tokens=token_metric(
+                input_count + output_count
+                if input_count is not None and output_count is not None
+                else None
+            ),
+        )
 
 
 @register_agent
@@ -206,7 +295,7 @@ class DeepSeekHarnessAdapter(_GatewayCLI):
 
 
 @register_agent
-class KimiCodeAdapter(_GatewayCLI):
+class KimiCodeAdapter(_SessionUsageCLI):
     name = executable = "kimi"
     display_name = "Kimi Code CLI"
     package = "@moonshot-ai/kimi-code"
@@ -220,7 +309,7 @@ class KimiCodeAdapter(_GatewayCLI):
     def build_command(self, task: AgentTask) -> list[str]:
         self.route(task)
         return self.with_config(
-            self.executable, "--output-format", "stream-json", "-p", task.prompt
+            self.executable, "--output-format", "stream-json", "-p", task.prompt, keep_session=True
         )
 
     def config(self, task: AgentTask) -> str:
@@ -248,12 +337,9 @@ class KimiCodeAdapter(_GatewayCLI):
             'capabilities = ["tool_use"]\nmax_context_size = 131072\n'
         )
 
-    def parse_output(self, stdout: str) -> ParsedOutput:
-        return ParsedOutput()
-
 
 @register_agent
-class ContinueAdapter(_GatewayCLI):
+class ContinueAdapter(_SessionUsageCLI):
     name = "continue"
     display_name = "Continue CLI"
     executable = "cn"
@@ -274,6 +360,7 @@ class ContinueAdapter(_GatewayCLI):
             "--auto",
             "-p",
             task.prompt,
+            keep_session=True,
         )
 
     def config(self, task: AgentTask) -> str:
@@ -295,15 +382,6 @@ class ContinueAdapter(_GatewayCLI):
                 ],
             }
         )
-
-    def parse_output(self, stdout: str) -> ParsedOutput:
-        try:
-            event = json.loads(stdout)
-        except ValueError:
-            return ParsedOutput()
-        if not isinstance(event, dict):
-            return ParsedOutput()
-        return ParsedOutput(event)
 
 
 @register_agent

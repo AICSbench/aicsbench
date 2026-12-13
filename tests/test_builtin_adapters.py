@@ -202,15 +202,30 @@ def test_new_harness_gateway_route(tmp_path: Path, name: str, protocol: str, rou
             "wire_api": protocol,
         }
     )
-    runner = StubRunner("")
-    adapter.run(
-        task(tmp_path, auth_mode=AuthMode.API_KEY, model="gateway-model", endpoint=endpoint), runner
-    )
-    call = runner.calls[-1]
+    trial = task(tmp_path, auth_mode=AuthMode.API_KEY, model="gateway-model", endpoint=endpoint)
     assert adapter.endpoint_auth(endpoint).env == ["TEST_GATEWAY_KEY"]
-    invocation = json.dumps([call["command"], call["env"]])
+    invocation = json.dumps([adapter.build_command(trial), adapter.endpoint_env(trial)])
     for value in (route, endpoint.base_url, "gateway-model", "TEST_GATEWAY_KEY"):
         assert value in invocation
+
+
+def test_kimi_keeps_session_usage_after_agent_is_terminated(tmp_path: Path) -> None:
+    class TerminatedKimiRunner(StubRunner):
+        def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
+            stdout, code = {
+                "mktemp": ("/tmp/aicsbench-session.test\n", 0),
+                "/opt/agent-node/bin/node": ('{"input":6173,"output":239,"cache":4111}', 0),
+                "rm": ("", 0),
+            }.get(command[0], ("", 143))
+            return CommandResult(
+                command=list(command), exit_code=code, stdout=stdout, stderr="", duration_seconds=1
+            )
+
+    trial = task(tmp_path, auth_mode=AuthMode.API_KEY)
+    result = default_registry.create("kimi").run(trial, TerminatedKimiRunner(""))
+    assert result.exit_code == 143
+    assert result.usage.tokens.total_tokens.value == 6412
+    assert result.usage.tokens.cached_input_tokens.value == 4111
 
 
 def test_kimi_opencode_go_config_sends_trial_session(tmp_path: Path) -> None:
