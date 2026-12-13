@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, ClassVar
 
 import pytest
+import yaml
 from typer.testing import CliRunner
 
 from aicsbench.agents import AgentRegistry, AgentTask
@@ -18,6 +19,7 @@ from aicsbench.agents.claude_code import ClaudeCodeAdapter
 from aicsbench.agents.codebuddy import CodeBuddyAdapter
 from aicsbench.agents.codex import CodexAdapter
 from aicsbench.agents.copilot import CopilotAdapter
+from aicsbench.agents.gateway import ContinueAdapter
 from aicsbench.agents.goose import GooseAdapter
 from aicsbench.agents.grok import GrokAdapter
 from aicsbench.agents.junie import JunieAdapter
@@ -704,6 +706,32 @@ def test_copilot_endpoint_mapping() -> None:
         "COPILOT_PROVIDER_WIRE_API": "completions",
         "COPILOT_PROVIDER_API_KEY_COMMAND": f"printenv {KEY_ENV}",
         "COPILOT_MODEL": "deepseek-v4.1-flash",
+    }
+
+
+def test_openai_compatible_adapters_send_opencode_go_session(tmp_path: Path) -> None:
+    task = adapter_task(
+        tmp_path,
+        model="deepseek-v4.1-flash",
+        endpoint=EndpointConfig(
+            provider="opencode-go",
+            base_url="https://opencode.ai/inference/go/openai/v1",
+            api_key_env="OPENCODE_API_KEY",
+        ),
+        auth_mode=AuthMode.API_KEY,
+    )
+    assert CopilotAdapter().endpoint_env(task)["COPILOT_PROVIDER_HEADERS"] == (
+        f"x-opencode-session: {task.trial_id}"
+    )
+    assert GooseAdapter().endpoint_env(task)["OPENAI_CUSTOM_HEADERS"] == (
+        f"x-opencode-session={task.trial_id}"
+    )
+    config = yaml.safe_load(ContinueAdapter().config(task))
+    assert config["models"][0]["requestOptions"]["headers"] == {"x-opencode-session": task.trial_id}
+    command = QwenCodeAdapter().build_command(task)
+    assert "--bare" not in command
+    assert json.loads(command[4])["model"]["generationConfig"]["customHeaders"] == {
+        "x-opencode-session": task.trial_id,
     }
 
 
