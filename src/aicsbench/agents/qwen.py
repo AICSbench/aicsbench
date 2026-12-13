@@ -180,6 +180,24 @@ class QwenCodeAdapter(CliAgentAdapter):
             cmd += ["--auth-type", "qwen-oauth"]
         if task.model:
             cmd += ["--model", task.model]
+        if task.opencode_go_headers:
+            # Bare mode ignores generationConfig, including custom headers.
+            cmd.remove("--bare")
+            settings = json.dumps(
+                {"model": {"generationConfig": {"customHeaders": task.opencode_go_headers}}}
+            )
+            return [
+                "sh",
+                "-c",
+                'set -eu; QWEN_HOME=$(mktemp -d); export QWEN_HOME; '
+                'trap \'rm -rf -- "$QWEN_HOME"\' EXIT; '
+                'printf "%s\\n" "$1" > "$QWEN_HOME/settings.json"; shift; "$@"',
+                "sh",
+                settings,
+                *cmd,
+                "-p",
+                task.prompt,
+            ]
         return [*cmd, "-p", task.prompt]
 
     # -- output ---------------------------------------------------------------

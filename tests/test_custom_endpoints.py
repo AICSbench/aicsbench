@@ -701,6 +701,11 @@ def test_openai_compatible_adapters_send_opencode_go_session(tmp_path: Path) -> 
     )
     config = yaml.safe_load(ContinueAdapter().config(task))
     assert config["models"][0]["requestOptions"]["headers"] == {"x-opencode-session": task.trial_id}
+    command = QwenCodeAdapter().build_command(task)
+    assert "--bare" not in command
+    assert json.loads(command[4])["model"]["generationConfig"]["customHeaders"] == {
+        "x-opencode-session": task.trial_id,
+    }
 
 
 @pytest.mark.parametrize("effort", ["minimal", "low", "medium", "high", "max"])
