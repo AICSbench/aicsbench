@@ -133,7 +133,10 @@ uses PostgreSQL. Both set up the scaffold before the agent timer starts.
 For new runs, use `express`, `fastapi`, `laravel`, and `laravel-boost` in place
 of `express-latest`, `fastapi-latest`, `laravel-postgres`, and `laravel13-boost`.
 Recorded results keep their original stack IDs and versions. To resume a run
-whose stack ID was removed, use the checkout that started it. For example:
+whose stack ID was removed, use the checkout that started it and run
+`aicsbench resume RUN_ID` with the recorded run ID.
+
+To start a new run:
 
 ```bash
 aicsbench run --agents codex:gpt-6-luna --task task-management-api \

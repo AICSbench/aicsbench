@@ -7,7 +7,7 @@ description: Laravel for Go 0.3.0 (beta) with the official starter and PostgreSQ
 image: golang:1.27.5-bookworm
 environment_notes: |
   - The official Laravel for Go v0.3.0 starter is in the project directory with its pinned go.mod and go.sum.
-    Read AGENTS.md and .agents/skills/ for framework guidance. Skip npm and the Inertia frontend; this task only needs a JSON API.
+    Read AGENTS.md and .agents/skills/ for framework guidance. Skip npm and the Inertia frontend build.
   - PostgreSQL 18.7 runs at postgres:5432. Use DATABASE_URL for the connection. Setup generates a local APP_KEY in .env.
   - Build the binary while you work. In start.sh, run the built binary with migrate --force and then run it without arguments
     to serve on 0.0.0.0:8000, using the provided SERVER_HOST and SERVER_PORT. No Laravel installer is needed.

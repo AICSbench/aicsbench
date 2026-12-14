@@ -14,9 +14,8 @@ environment_notes: |
     The Markdown docs for laravel-rust 0.3.0 are in /opt/laravel-rust-docs (start with
     documentation.md).
   - The `laravel` CLI is not installed and not needed: use `cargo run -- <command>`,
-    such as `cargo run -- migrate` or `cargo run -- route:list`. The starter's
-    React/Inertia frontend is not installed or built; these tasks only need the JSON
-    API, so skip npm.
+    such as `cargo run -- migrate` or `cargo run -- route:list`. Skip npm and the
+    starter's React/Inertia frontend build.
   - PostgreSQL 18.7 is running at host "postgres", port 5432. DB_CONNECTION and
     DATABASE_URL in the environment point at it and take precedence over .env.
   - SERVER_HOST=0.0.0.0 and SERVER_PORT=8000 are set, so the application's `serve`
