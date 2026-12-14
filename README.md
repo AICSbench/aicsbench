@@ -166,7 +166,7 @@ the API tasks do not need. Its image pins `laravel-rust` with a committed
 starter app. Like `laravel13-boost`, it starts from a scaffold, so compare it
 separately from the empty-folder `axum` stack.
 
-The API catalog also includes `gin`, `echo`, `fiber`, `actix-web`, `rocket`,
+The API catalog also includes `gin`, `echo`, `fiber`, `actix-web`, `rocket`, `salvo`,
 `flask`, `django-rest-framework`, `quarkus`, `fastify`, and `hono`. These stacks
 pin their web framework and use PostgreSQL 18.7. They are available on
 `url-shortener-api`, `task-management-api`, `order-fulfillment-api-v2`, and
@@ -188,7 +188,7 @@ and are enabled on `url-shortener-api`, `task-management-api`,
 
 ### Security scoring
 
-The `tenant-vault-implicit` task benchmarks security across all 39 shipped
+The `tenant-vault-implicit` task benchmarks security across all 40 shipped
 stacks (including all 9 `*-native` stacks) using 14 functional tests and 49
 runtime OWASP API Top 10 DAST exploit tests covering 20 CWEs, without prompting
 the agent for security rules explicitly. Pass `--security-scan` to `aicsbench

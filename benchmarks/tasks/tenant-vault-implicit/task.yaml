@@ -232,6 +232,7 @@ supported_stacks:
   - laravel-go
   - actix-web
   - rocket
+  - salvo
   - flask
   - django-rest-framework
   - quarkus
