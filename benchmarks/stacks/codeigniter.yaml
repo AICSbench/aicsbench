@@ -4,7 +4,8 @@ language_version: "8.5.13"
 framework: codeigniter
 framework_version: "4.7.7"
 description: CodeIgniter 4 with PHP 8.5.13 and PostgreSQL.
-dockerfile: codeigniter/Dockerfile
+# CodeIgniter 4.7.7 requires laminas-escaper 2.18, which excludes PHP 8.6.
+dockerfile: php-api-85/Dockerfile
 environment_notes: |
   - The CodeIgniter app starter and pinned framework are installed in the workspace.
   - PostgreSQL 18.7 is available via DATABASE_URL. Configure CodeIgniter's Postgre driver from it.

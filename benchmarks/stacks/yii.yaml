@@ -1,11 +1,12 @@
 id: yii
 language: php
-language_version: "8.6.0"
+language_version: "8.5.13"
 framework: yii3
 # Yii 3 is split into packages; track the HTTP runner version.
 framework_version: "3.2.1"
-description: Yii 3 API template with PHP 8.6.0 and PostgreSQL.
-dockerfile: php-api/Dockerfile
+description: Yii 3 API template with PHP 8.5.13 and PostgreSQL.
+# The app template and HTTP runner both cap PHP support at 8.5.
+dockerfile: php-api-85/Dockerfile
 environment_notes: |
   - The Yii 3 API template (yiisoft/app-api 1.4.0) is installed. This is Yii 3, not Yii 2.
   - PostgreSQL 18.7 is available via DATABASE_URL. Add the Yii PostgreSQL driver and migrations.
