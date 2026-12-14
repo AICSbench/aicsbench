@@ -53,7 +53,7 @@ class CodexAdapter(CliAgentAdapter):
     name = "codex"
     display_name = "Codex CLI"
     executable = "codex"
-    cli_version: ClassVar[str] = "0.167.2"
+    cli_version: ClassVar[str] = "0.177.4"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

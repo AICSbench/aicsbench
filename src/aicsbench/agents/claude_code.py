@@ -49,7 +49,7 @@ class ClaudeCodeAdapter(CliAgentAdapter):
     name = "claude"
     display_name = "Claude Code"
     executable = "claude"
-    cli_version: ClassVar[str] = "2.1.323"
+    cli_version: ClassVar[str] = "2.1.346"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

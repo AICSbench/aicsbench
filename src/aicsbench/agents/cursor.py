@@ -46,7 +46,7 @@ from aicsbench.errors import ConfigurationError
 from aicsbench.models.enums import AuthMode, MetricSource
 from aicsbench.models.metrics import Metric, TokenUsage, UsageMetrics
 
-_CURSOR_VERSION = "2026.12.04-3564be9"
+_CURSOR_VERSION = "2026.12.10-bbb5732"
 _CURSOR_USAGE_KEYS = (
     "inputTokens",
     "outputTokens",

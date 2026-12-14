@@ -26,7 +26,7 @@ class CommandCodeAdapter(CliAgentAdapter):
     name = "commandcode"
     display_name = "Command Code"
     executable = "commandcode"
-    cli_version: ClassVar[str] = "1.91.1"
+    cli_version: ClassVar[str] = "1.96.1"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

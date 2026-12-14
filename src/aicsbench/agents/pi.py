@@ -85,7 +85,7 @@ class PiAdapter(CliAgentAdapter):
     name = "pi"
     display_name = "Pi"
     executable = "pi"
-    cli_version: ClassVar[str] = "1.8.0"
+    cli_version: ClassVar[str] = "1.10.0"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

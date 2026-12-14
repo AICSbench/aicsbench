@@ -402,16 +402,16 @@ def test_image_layer_pins_version_and_needs_node(cls: type[CliAgentAdapter]) -> 
 
 def test_cursor_image_layer_pins_the_official_package() -> None:
     layer = CursorAdapter().image_layer()
-    assert layer.cli_version == "2026.12.04-3564be9"
+    assert layer.cli_version == "2026.12.10-bbb5732"
     assert layer.requires == []
     install = " ".join(layer.install_commands)
     assert (
-        "https://downloads.cursor.com/lab/2026.12.04-3564be9/linux/${arch}/agent-cli-package.tar.gz"
+        "https://downloads.cursor.com/lab/2026.12.10-bbb5732/linux/${arch}/agent-cli-package.tar.gz"
     ) in install
     assert "x86_64|amd64) arch=x64" in install
     assert "aarch64|arm64) arch=arm64" in install
     assert (
-        "ln -sf /opt/cursor-agent/2026.12.04-3564be9/cursor-agent /usr/local/bin/agent" in install
+        "ln -sf /opt/cursor-agent/2026.12.10-bbb5732/cursor-agent /usr/local/bin/agent" in install
     )
     assert "agent --version" in install
     assert "latest" not in install
@@ -1291,7 +1291,7 @@ def test_limit_text_in_stderr_is_detected(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("output", "version"),
     [
-        ("2.1.323 (Claude Code)\n", "2.1.323"),
+        ("2.1.346 (Claude Code)\n", "2.1.346"),
         ("codex-cli 0.167.2\n", "0.167.2"),
         ("1.19.5\n", "1.19.5"),
         ("1.5.14\n", "1.5.14"),
@@ -1306,16 +1306,16 @@ def test_version_parsing(output: str, version: str) -> None:
 
 
 def test_copilot_version_parsing_drops_the_sentence_period() -> None:
-    runner = StubRunner("GitHub Copilot CLI 1.0.121.\nRun 'copilot update' to check for updates.\n")
-    assert CopilotAdapter().get_version(runner) == "1.0.121"
+    runner = StubRunner("GitHub Copilot CLI 1.0.125.\nRun 'copilot update' to check for updates.\n")
+    assert CopilotAdapter().get_version(runner) == "1.0.125"
     avail = CopilotAdapter().check_availability(runner)
-    assert avail.installed and avail.version == "1.0.121" and avail.message is None
+    assert avail.installed and avail.version == "1.0.125" and avail.message is None
 
 
 def test_availability_flags_version_drift() -> None:
     avail = ClaudeCodeAdapter().check_availability(StubRunner("2.0.0 (Claude Code)\n"))
     assert avail.installed and avail.version == "2.0.0"
-    assert avail.message and "expected 2.1.323" in avail.message
+    assert avail.message and "expected 2.1.346" in avail.message
     missing = CodexAdapter().check_availability(StubRunner("", exit_code=127))
     assert not missing.installed
 
@@ -1338,13 +1338,13 @@ def test_pi_is_api_key_only(tmp_path: Path) -> None:
 
 def test_pi_image_layer_pins_the_npm_package() -> None:
     layer = PiAdapter().image_layer()
-    assert layer.cli_version == "1.8.0"
+    assert layer.cli_version == "1.10.0"
     assert layer.requires == ["node"]
     install = " ".join(layer.install_commands)
     # The prefix is explicit: the Alpine branch symlinks the distro npm, whose
     # global prefix is not /opt/agent-node.
     assert "npm install -g --prefix /opt/agent-node --no-audit --no-fund" in install
-    assert "@earendil-works/pi-coding-agent@1.8.0" in install
+    assert "@earendil-works/pi-coding-agent@1.10.0" in install
     assert "sed -i '1c#!/opt/agent-node/bin/node'" in install
     assert layer.env == {"PI_OFFLINE": "1"}
 
@@ -1647,11 +1647,11 @@ def test_goose_is_api_key_only(tmp_path: Path) -> None:
 
 def test_goose_image_layer_pins_the_release_tarball() -> None:
     layer = GooseAdapter().image_layer()
-    assert layer.cli_version == "1.61.1"
+    assert layer.cli_version == "1.63.0"
     assert layer.requires == []
     install = " ".join(layer.install_commands)
     assert (
-        "https://github.com/aaif-goose/goose/releases/download/v1.61.1/"
+        "https://github.com/aaif-goose/goose/releases/download/v1.63.0/"
         "goose-$arch-unknown-linux-gnu.tar.gz"
     ) in install
     assert "x86_64|amd64) arch=x86_64" in install
@@ -1955,12 +1955,12 @@ def test_junie_is_api_key_only_and_needs_an_endpoint(tmp_path: Path) -> None:
 
 def test_junie_image_layer_pins_the_release_archive() -> None:
     layer = JunieAdapter().image_layer()
-    assert layer.cli_version == "4231.3"
+    assert layer.cli_version == "4289.5"
     assert layer.requires == ["unzip"]
     install = "\n".join(layer.install_commands)
     assert (
-        "https://github.com/JetBrains/junie/releases/download/4231.3/"
-        "junie-release-4231.3-linux-$arch.zip"
+        "https://github.com/JetBrains/junie/releases/download/4289.5/"
+        "junie-release-4289.5-linux-$arch.zip"
     ) in install
     assert "unzip -q /tmp/junie.zip -d /opt/junie" in install
     assert 'exec /opt/junie/junie "$@"' in install
@@ -2372,8 +2372,8 @@ def test_codebuddy_is_api_key_only_and_needs_an_endpoint(tmp_path: Path) -> None
 
 def test_codebuddy_image_layer_pins_the_npm_package() -> None:
     layer = CodeBuddyAdapter().image_layer()
-    assert layer.cli_version == "2.189.0"
-    assert "npm install -g --no-audit --no-fund @tencent-ai/codebuddy-code@2.189.0" in (
+    assert layer.cli_version == "2.191.1"
+    assert "npm install -g --no-audit --no-fund @tencent-ai/codebuddy-code@2.191.1" in (
         "\n".join(layer.install_commands)
     )
     assert layer.env["CODEBUDDY_DISABLE_BACKGROUND_TASKS"] == "1"

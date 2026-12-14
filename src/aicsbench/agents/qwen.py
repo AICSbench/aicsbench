@@ -83,7 +83,7 @@ class QwenCodeAdapter(CliAgentAdapter):
     name = "qwen"
     display_name = "Qwen Code"
     executable = "qwen"
-    cli_version: ClassVar[str] = "0.29.4"
+    cli_version: ClassVar[str] = "0.30.0"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

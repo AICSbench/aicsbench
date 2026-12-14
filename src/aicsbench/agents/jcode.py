@@ -16,7 +16,7 @@ from aicsbench.models.metrics import Metric, TokenUsage, UsageMetrics
 @register_agent
 class JcodeAdapter(_GatewayCLI):
     name = executable = display_name = "jcode"
-    cli_version = "1.7.0"
+    cli_version = "1.8.0"
     key_env = "OPENCODE_GO_API_KEY"
     config_home_env = "JCODE_HOME"
     config_path = "config.toml"
