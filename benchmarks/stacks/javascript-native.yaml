@@ -1,10 +1,10 @@
 id: javascript-native
 language: javascript
-language_version: "26.13.1"
+language_version: "26.15.0"
 framework: javascript-native
-framework_version: "26.13.1"
-description: Native JavaScript on Node.js 26.13.1 with node:http and PostgreSQL.
-image: node:26.13.1-bookworm-slim
+framework_version: "26.15.0"
+description: Native JavaScript on Node.js 26.15.0 with node:http and PostgreSQL.
+image: node:26.15.0-bookworm-slim
 environment_notes: |
   - Native Node.js (JavaScript) without a web framework: use Node's built-in `node:http`
     (along with standard built-ins such as `node:url` and `node:crypto`) for the HTTP

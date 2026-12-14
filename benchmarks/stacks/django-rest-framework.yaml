@@ -1,16 +1,16 @@
 id: django-rest-framework
 language: python
-language_version: "3.15.2"
+language_version: "3.14.11"
 framework: django-rest-framework
 framework_version: "3.18.3"
-description: Django 6.1.4 with Django REST Framework for JSON APIs, backed by PostgreSQL.
-image: python:3.15.2-bookworm
+description: Django 5.2.20 with Django REST Framework for JSON APIs, backed by PostgreSQL.
+image: python:3.14.11-bookworm
 environment_notes: |
-  - Django 6.1.4 and Django REST Framework 3.18.3 are installed. Create your Django project and use DRF for the JSON API.
+  - Django 5.2.20 and Django REST Framework 3.18.3 are installed. Create your Django project and use DRF for the JSON API.
   - PostgreSQL 18.7 runs at postgres:5432. Read DATABASE_URL and configure Django's PostgreSQL backend; install its driver while you work.
   - Use Django migrations. No frontend or HTML is required.
 setup_commands:
-  - [sh, -ec, "python -m pip install --user 'Django==6.1.4' 'djangorestframework==3.18.3'"]
+  - [sh, -ec, "python -m pip install --user 'Django==5.2.20' 'djangorestframework==3.18.3'"]
 env:
   DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
 version_probes:

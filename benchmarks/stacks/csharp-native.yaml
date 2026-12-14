@@ -1,12 +1,12 @@
 id: csharp-native
 language: csharp
-language_version: "12"
+language_version: "14"
 framework: csharp-native
-framework_version: "8.0.15"
-description: Native C# 12 (.NET 8) without ASP.NET Core, using System.Net.HttpListener and PostgreSQL.
-image: mcr.microsoft.com/dotnet/sdk:8.0.408-bookworm-slim
+framework_version: "10.0.16"
+description: Native C# 14 (.NET 10) without ASP.NET Core, using System.Net.HttpListener and PostgreSQL.
+image: mcr.microsoft.com/dotnet/sdk:10.0.405-noble
 environment_notes: |
-  - Native C# 12 on .NET 8 without ASP.NET Core or any web framework: a console project
+  - Native C# 14 on .NET 10 without ASP.NET Core or any web framework: a console project
     (`BenchmarkApp.csproj` using `Microsoft.NET.Sdk`, not `Microsoft.NET.Sdk.Web`) is
     initialized; replace the placeholder `Program.cs`. Handle HTTP directly using
     `System.Net.HttpListener` (with prefix `http://+:8000/` so requests for host `app` are
@@ -14,7 +14,7 @@ environment_notes: |
     `System.Text.Json` for JSON. Do not reference `Microsoft.AspNetCore.App` or install
     any web framework, router, or ORM (no ASP.NET Core, Nancy, Carter, FastEndpoints,
     Entity Framework Core, Dapper, etc.).
-  - Target `net8.0`; its default language version is C# 12. You may add the minimal
+  - Target `net10.0`; its default language version is C# 14. You may add the minimal
     `Npgsql` package for PostgreSQL (`dotnet add package Npgsql`) and use parameterized
     SQL directly.
   - PostgreSQL 18.7 runs at `postgres:5432`. `DATABASE_URL` is a PostgreSQL URL, not an
@@ -23,7 +23,7 @@ environment_notes: |
   - Build or publish the application while you work so `start.sh` runs offline without
     `dotnet restore`.
 setup_commands:
-  - [sh, -ec, "dotnet new console --name BenchmarkApp --output . --framework net8.0 --no-restore"]
+  - [sh, -ec, "dotnet new console --name BenchmarkApp --output . --framework net10.0 --no-restore"]
 env:
   DOTNET_CLI_TELEMETRY_OPTOUT: "1"
   DATABASE_URL: postgresql://bench:bench@postgres:5432/bench

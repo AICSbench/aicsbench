@@ -145,10 +145,13 @@ def test_shipped_stacks_build_from_files_and_describe_their_environment(
     for task_id in (
         "task-management-api",
         "url-shortener-api",
+        "order-fulfillment-api",
         "order-fulfillment-api-v2",
         "tenant-vault-implicit",
     ):
-        for stack_id in catalog.get_task(task_id).supported_stacks:
+        supported = catalog.get_task(task_id).supported_stacks
+        assert sorted(supported) == sorted(catalog.stacks()), task_id
+        for stack_id in supported:
             # Every stack the task runs on must tell the agent where its database is.
             assert catalog.get_stack(stack_id).environment_notes.strip(), (task_id, stack_id)
 
@@ -205,7 +208,7 @@ def test_shipped_stacks_declare_language_and_framework_probes(settings: Platform
                 and re.fullmatch(r"-[a-z]*c", command[1])
                 and command[-1].strip()
             ), (stack_id, name)
-    assert set(catalog.get_stack("laravel13-boost").version_probes) == {
+    assert set(catalog.get_stack("laravel-boost").version_probes) == {
         "language",
         "framework",
         "laravel/boost",
@@ -223,7 +226,7 @@ def test_shipped_stack_setup_commands_install_exact_versions(settings: PlatformS
         for command in stack.setup_commands:
             text = " ".join(command)
             assert not version_range.search(text), (stack_id, text)
-    laravel = catalog.get_stack("laravel13-boost")
+    laravel = catalog.get_stack("laravel-boost")
     assert laravel.framework_version == "13.43.0"
     assert all(c not in laravel.framework_version for c in "^~*")
 
@@ -231,14 +234,14 @@ def test_shipped_stack_setup_commands_install_exact_versions(settings: PlatformS
 def test_versioned_stacks_take_the_version_from_the_run(settings: PlatformSettings) -> None:
     catalog = SpecCatalog(settings)
     versioned = {s.id for s in catalog.stacks().values() if s.framework_version_param}
-    assert versioned == {"express-latest", "fastapi-latest", "laravel13-boost"}
+    assert versioned == {"express", "fastapi", "laravel-boost"}
     for stack_id in versioned:
         stack = catalog.get_stack(stack_id)
         # The prompt already says $framework_version; the notes must not contradict it.
         assert stack.framework_version not in stack.environment_notes, stack_id
         assert stack.dockerfile is not None
         assert "ARG FRAMEWORK_VERSION" in stack.resolve(stack.dockerfile).read_text()
-    fastapi = catalog.get_stack("fastapi-latest")
+    fastapi = catalog.get_stack("fastapi")
     assert fastapi.dockerfile is not None
     requirements = fastapi.resolve(fastapi.dockerfile).parent / "requirements.txt"
     assert "fastapi" not in requirements.read_text().lower()

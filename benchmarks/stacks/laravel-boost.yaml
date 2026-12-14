@@ -1,4 +1,4 @@
-id: laravel13-boost
+id: laravel-boost
 language: php
 language_version: "8.5.12"
 framework: laravel
@@ -10,8 +10,8 @@ description: PHP 8.5.12, Laravel 13.43.0, and Laravel Boost 2.10.4, backed by My
 # laravel/framework 13.43.0, laravel/boost v2.10.4. The starter requires
 # laravel/framework ^13.17, so a selected version must be 13.17.0 or later.
 framework_version_param: true
-dockerfile: laravel13-boost/Dockerfile
-build_context: laravel13-boost/
+dockerfile: laravel-boost/Dockerfile
+build_context: laravel-boost/
 workdir: /workspace
 environment_notes: |
   - The Laravel starter project and Laravel Boost are installed before you begin.
@@ -21,8 +21,8 @@ environment_notes: |
     environment variables.
   - In start.sh, use php artisan serve --no-reload so the server keeps the
     provided DB_* environment variables.
-  - The required HTTP paths start at /projects, not /api/projects. Laravel
-    adds /api to routes/api.php by default; set apiPrefix to an empty string
+  - The task's HTTP paths have no /api prefix. Laravel adds /api to routes/api.php
+    by default; set apiPrefix to an empty string
     in bootstrap/app.php or register those routes without that prefix.
 setup_commands:
   - - sh

@@ -208,17 +208,14 @@ prompt_template: |
 
 supported_stacks:
   - fastapi
-  - fastapi-latest
   - laravel
-  - laravel-postgres
-  - laravel13-boost
+  - laravel-boost
   - codeigniter
   - cakephp
   - symfony
   - yii
   - slim
   - express
-  - express-latest
   - nestjs
   - rails
   - go-chi

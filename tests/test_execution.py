@@ -339,11 +339,11 @@ EXPRESS_FRAMEWORK_PROBE = "node -p \"require('express/package.json').version\""
 def test_selected_version_reaches_setup_prompt_and_result(env_settings: PlatformSettings) -> None:
     env = FakeEnvironment(probe_results={EXPRESS_FRAMEWORK_PROBE: probe_result("5.2.1\n")})
     o = build(env_settings, env)
-    o.run(experiment(stacks=["express-latest@5.2.1"]), run_id="r-version")
+    o.run(experiment(stacks=["express@5.2.1"]), run_id="r-version")
     [r] = list(o.store.iter_trials(ResultFilter(run_id="r-version")))
     assert r.status is TrialStatus.PASSED and r.error is None
     assert r.environment.framework_version_changed is False
-    assert r.environment.stack == "express-latest@5.2.1"
+    assert r.environment.stack == "express@5.2.1"
     assert r.environment.framework_version == "5.2.1"
     [setup] = [c[1] for c in env.calls if c[0] == "exec" and "npm install" in c[1][-1]]
     assert env.exec_env[setup[-1]] == {"FRAMEWORK_VERSION": "5.2.1"}
@@ -351,7 +351,7 @@ def test_selected_version_reaches_setup_prompt_and_result(env_settings: Platform
     assert "express 5.2.1" in prompt and "5.3.0" not in prompt
 
 
-@pytest.mark.parametrize("entry", ["express-latest", "express-latest@5.3.0"])
+@pytest.mark.parametrize("entry", ["express", "express@5.3.0"])
 def test_declared_version_keeps_the_plain_stack_label(
     env_settings: PlatformSettings, entry: str
 ) -> None:
@@ -359,7 +359,7 @@ def test_declared_version_keeps_the_plain_stack_label(
     o = build(env_settings, env)
     o.run(experiment(stacks=[entry]), run_id="r-default")
     [r] = list(o.store.iter_trials(ResultFilter(run_id="r-default")))
-    assert r.environment.stack == "express-latest"
+    assert r.environment.stack == "express"
     assert r.environment.framework_version == "5.3.0" and r.error is None
     [setup] = [c[1] for c in env.calls if c[0] == "exec" and "npm install" in c[1][-1]]
     assert env.exec_env[setup[-1]] == {"FRAMEWORK_VERSION": "5.3.0"}
@@ -375,7 +375,7 @@ def test_python_prerelease_is_compared_as_a_release(
     # pip installs 'fastapi==0.100.0-beta.1' as the release that reports '0.100.0b1'.
     env = FakeEnvironment(probe_results={FASTAPI_FRAMEWORK_PROBE: probe_result(installed)})
     o = build(env_settings, env)
-    o.run(experiment(stacks=["fastapi-latest@0.100.0-beta.1"]), run_id="r-pre")
+    o.run(experiment(stacks=["fastapi@0.100.0-beta.1"]), run_id="r-pre")
     [r] = list(o.store.iter_trials(ResultFilter(run_id="r-pre")))
     assert r.environment.framework_version == "0.100.0-beta.1"
     assert r.environment.installed_versions["framework"] == installed
@@ -389,7 +389,7 @@ def test_version_change_is_recorded_when_acceptance_setup_fails(
         fail_on="build_image", probe_results={EXPRESS_FRAMEWORK_PROBE: probe_result("5.3.0")}
     )
     o = build(env_settings, env)
-    o.run(experiment(stacks=["express-latest@5.2.1"]), run_id="r-infra")
+    o.run(experiment(stacks=["express@5.2.1"]), run_id="r-infra")
     [r] = list(o.store.iter_trials(ResultFilter(run_id="r-infra")))
     assert r.status is TrialStatus.INFRA_ERROR
     assert r.environment.framework_version_changed is True
@@ -418,7 +418,7 @@ def test_repair_that_fails_before_its_probes_leaves_the_version_unchecked(
     o.registry.register(FailingRepairAdapter)
     o.run(
         experiment(
-            stacks=["express-latest@5.2.1"],
+            stacks=["express@5.2.1"],
             max_repairs=1,
             agents=[AgentSelection(agent="failing-repair", model="m1")],
         ),
@@ -436,7 +436,7 @@ def test_selected_version_without_framework_probe_output_is_not_checked(
     env_settings: PlatformSettings,
 ) -> None:
     o = build(env_settings, FakeEnvironment())  # the framework probe prints nothing
-    o.run(experiment(stacks=["express-latest@5.2.1"]), run_id="r-unchecked")
+    o.run(experiment(stacks=["express@5.2.1"]), run_id="r-unchecked")
     [r] = list(o.store.iter_trials(ResultFilter(run_id="r-unchecked")))
     assert "framework" not in r.environment.installed_versions
     assert r.environment.framework_version_changed is None and r.error is None
@@ -449,7 +449,7 @@ def test_installed_version_mismatch_is_warned_and_recorded_not_failed(
     env = FakeEnvironment(probe_results={EXPRESS_FRAMEWORK_PROBE: probe_result("5.3.0\n")})
     o = build(env_settings, env)
     with caplog.at_level(logging.WARNING):
-        o.run(experiment(stacks=["express-latest@5.2.1"]), run_id="r-mismatch")
+        o.run(experiment(stacks=["express@5.2.1"]), run_id="r-mismatch")
     [r] = list(o.store.iter_trials(ResultFilter(run_id="r-mismatch")))
     assert r.status is TrialStatus.PASSED
     assert r.environment.installed_versions["framework"] == "5.3.0"

@@ -1,13 +1,11 @@
-# Laravel stack: PHP 8.3 CLI with the extensions Laravel and MySQL need,
-# plus a pinned Composer. The agent creates the Laravel project itself.
 FROM composer:2.8.3 AS composer
 
-FROM php:8.3.13-cli-bookworm
+FROM php:8.6.0-cli-bookworm
 
 RUN apt-get update -qq \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \
-      git curl ca-certificates unzip libzip-dev libicu-dev \
- && docker-php-ext-install -j"$(nproc)" pdo_mysql zip intl bcmath pcntl \
+      git curl ca-certificates unzip libzip-dev libicu-dev libpq-dev \
+ && docker-php-ext-install -j"$(nproc)" pdo_pgsql zip intl bcmath pcntl \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=composer /usr/bin/composer /usr/local/bin/composer

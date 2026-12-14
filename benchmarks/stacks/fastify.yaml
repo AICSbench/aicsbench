@@ -1,10 +1,10 @@
 id: fastify
 language: javascript
-language_version: "26.13.1"
+language_version: "26.15.0"
 framework: fastify
 framework_version: "5.12.9"
 description: Fastify JSON APIs on Node.js with PostgreSQL.
-image: node:26.13.1-bookworm-slim
+image: node:26.15.0-bookworm-slim
 environment_notes: |
   - The starter package.json includes Fastify 5.12.9. Bind to 0.0.0.0:8000.
   - PostgreSQL 18.7 runs at postgres:5432. Use DATABASE_URL for the connection.

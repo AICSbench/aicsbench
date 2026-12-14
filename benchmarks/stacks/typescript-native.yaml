@@ -1,24 +1,24 @@
 id: typescript-native
 language: typescript
-language_version: "5.8.3"
+language_version: "7.0.2"
 framework: typescript-native
-framework_version: "26.13.1"
-description: Native TypeScript 5.8.3 on Node.js 26.13.1 with node:http and PostgreSQL.
-image: node:26.13.1-bookworm-slim
+framework_version: "26.15.0"
+description: Native TypeScript 7.0.2 on Node.js 26.15.0 with node:http and PostgreSQL.
+image: node:26.15.0-bookworm-slim
 environment_notes: |
   - Native TypeScript on Node.js without a web framework: use Node's built-in `node:http`
     (along with standard built-ins such as `node:url` and `node:crypto`) for the HTTP
     server, routing, validation, and JSON handling. Do not install or use any web
     framework, HTTP router, or ORM (no NestJS, Express, Fastify, Koa, Hono, Prisma,
     TypeORM, Drizzle, Sequelize, Knex, etc.).
-  - The starter `package.json` includes TypeScript 5.8.3. You may install `@types/node`
+  - The starter `package.json` includes TypeScript 7.0.2. You may install `@types/node`
     and a minimal PostgreSQL driver (such as `pg` and `@types/pg`) while you work.
     Compile with `tsc` while you work so `start.sh` runs offline without downloading
     packages or compiling at startup.
   - PostgreSQL 18.7 runs at `postgres:5432`. Use `DATABASE_URL` for the connection and
     apply SQL schema migrations idempotently in `start.sh` before starting the server.
 setup_commands:
-  - [sh, -ec, "npm init -y >/dev/null && npm install --no-audit --no-fund --save-exact typescript@5.8.3"]
+  - [sh, -ec, "npm init -y >/dev/null && npm install --no-audit --no-fund --save-exact typescript@7.0.2"]
 env:
   DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
 version_probes:

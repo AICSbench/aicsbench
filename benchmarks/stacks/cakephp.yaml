@@ -1,9 +1,9 @@
 id: cakephp
 language: php
-language_version: "8.5.12"
+language_version: "8.6.0"
 framework: cakephp
 framework_version: "5.4.5"
-description: CakePHP with PHP 8.5.12 and PostgreSQL.
+description: CakePHP with PHP 8.6.0 and PostgreSQL.
 dockerfile: php-api/Dockerfile
 environment_notes: |
   - The CakePHP app starter and pinned framework are installed in the workspace.

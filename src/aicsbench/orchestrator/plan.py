@@ -78,7 +78,7 @@ def build_plan(
             f"task '{task.id}' does not support stacks: {', '.join(unsupported)} "
             f"(supported: {', '.join(task.supported_stacks)})"
         )
-    # 'express-latest' and 'express-latest@5.3.0' (its declared version) are
+    # 'express' and 'express@5.3.0' (its declared version) are
     # different entries but the same trials; running both would double them.
     seen: dict[str, str] = {}
     for entry in config.stacks:

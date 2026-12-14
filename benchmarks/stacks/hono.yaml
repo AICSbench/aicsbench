@@ -1,10 +1,10 @@
 id: hono
 language: javascript
-language_version: "26.13.1"
+language_version: "26.15.0"
 framework: hono
 framework_version: "5.0.2"
 description: Hono JSON APIs on Node.js with PostgreSQL.
-image: node:26.13.1-bookworm-slim
+image: node:26.15.0-bookworm-slim
 environment_notes: |
   - Hono 5.0.2 and @hono/node-server 2.1.11 are installed in an ES module project.
     Use the Node.js adapter to serve on 0.0.0.0:8000.

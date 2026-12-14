@@ -1,19 +1,20 @@
 id: fastapi
 language: python
-language_version: "3.12"
+language_version: "3.15.3"
 framework: fastapi
-framework_version: "0.115"
-description: Python 3.12 with FastAPI, uvicorn and pytest, backed by PostgreSQL.
-# Built from fastapi/Dockerfile; the preinstalled versions are in fastapi/requirements.txt.
+framework_version: "0.168.0"
+description: Python 3.15.3 and FastAPI 0.168.0, backed by PostgreSQL 18.7.
+framework_version_param: true
 dockerfile: fastapi/Dockerfile
 build_context: fastapi/
 workdir: /workspace
 environment_notes: |
-  - PostgreSQL 16 is running at host "postgres", port 5432. Its connection URL is in
+  - PostgreSQL 18.7 is running at host "postgres", port 5432. Its connection URL is in
     the DATABASE_URL environment variable (postgresql://user:password@host:port/db).
-  - Preinstalled Python packages (pinned): fastapi, uvicorn, pydantic, pydantic-settings,
-    sqlalchemy, alembic, psycopg (v3), httpx and pytest. pip installs extra packages for
-    your user. Commit any extra dependencies to requirements.txt.
+  - FastAPI is preinstalled. The other preinstalled Python packages are pinned in
+    the stack requirements.txt: uvicorn, pydantic, pydantic-settings, sqlalchemy,
+    alembic, psycopg, httpx and pytest. Commit any extra dependencies to
+    requirements.txt.
 version_probes:
   language: [sh, -lc, "python -c \"import platform; print(platform.python_version())\""]
   framework: [sh, -lc, "python -c \"import fastapi; print(fastapi.__version__)\""]
@@ -22,7 +23,7 @@ env:
 setup_commands: []
 services:
   - name: postgres
-    image: postgres:16.4-alpine
+    image: postgres:18.7-alpine
     env:
       POSTGRES_USER: bench
       POSTGRES_PASSWORD: bench

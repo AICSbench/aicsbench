@@ -114,25 +114,25 @@ for debugging.
 
 ## Framework versions
 
-A stack with `framework_version_param: true` (`express-latest`,
-`fastapi-latest` and `laravel13-boost`; `aicsbench stacks` marks them under
+A stack with `framework_version_param: true` (`express`,
+`fastapi` and `laravel-boost`; `aicsbench stacks` marks them under
 `@version`) takes its framework version from the run. In `--stacks` or in an
 experiment config's `stacks`, write `<id>@<version>`, for example
-`express-latest@5.2.1`. Without `@`, the stack's `framework_version` is used.
+`express@5.2.1`. Without `@`, the stack's `framework_version` is used.
 
 - The version must be exact: three numeric parts and an optional pre-release
   tag (`5.2.1`, `5.3.0-beta.1`). Ranges and aliases (`^5.2`, `~5.2.0`, `*`,
   `5.2.x`, `5.2`, `latest`) and `@version` on a stack without the parameter
   are usage errors (exit 2), and nothing runs.
 - One run may hold several versions of one stack
-  (`express-latest@5.2.1,express-latest@5.3.0`). Entries must differ after
-  resolving: `express-latest` and `express-latest@5.3.0` (its default) are
+  (`express@5.2.1,express@5.3.0`). Entries must differ after
+  resolving: `express` and `express@5.3.0` (its default) are
   the same trials, so the plan refuses both together.
 - Setup commands get `FRAMEWORK_VERSION` in their environment, and the image
-  build gets it as a build arg. `express-latest` runs
-  `npm install express@$FRAMEWORK_VERSION`, `fastapi-latest` installs
+  build gets it as a build arg. `express` runs
+  `npm install express@$FRAMEWORK_VERSION`, `fastapi` installs
   `fastapi==${FRAMEWORK_VERSION}` after its `requirements.txt`, and
-  `laravel13-boost` runs `composer require laravel/framework:$FRAMEWORK_VERSION`
+  `laravel-boost` runs `composer require laravel/framework:$FRAMEWORK_VERSION`
   on the pinned 13.11.0 starter (which needs 13.17.0 or later).
 - The agent's prompt (`$framework_version`) and `environment.framework_version`
   say the selected version. `environment.stack` is `<id>@<version>` when the
@@ -141,7 +141,7 @@ experiment config's `stacks`, write `<id>@<version>`, for example
   therefore shows each version as its own row; `--by framework` and
   `--by language` group by name only and refuse a row that mixes declared
   versions. `--stack` filters match the recorded label, such as
-  `--stack express-latest@5.2.1`.
+  `--stack express@5.2.1`.
 - `aicsbench run --dry-run` shows the resolved `<id>@<version>` of every
   trial.
 

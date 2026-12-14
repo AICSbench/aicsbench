@@ -130,26 +130,26 @@ def test_run_dry_run_shows_the_resolved_stack_version() -> None:
         "--task",
         "task-management-api",
         "--stacks",
-        "express-latest@5.2.1,express-latest,express",
+        "express@5.2.1,express,express@4.22.3",
         "--trials",
         "1",
         "--dry-run",
     )
     assert result.exit_code == 0, result.output
     assert "3 trial(s)" in result.output
-    for label in ("express-latest@5.2.1", "express-latest@5.3.0", "express@4.21"):
+    for label in ("express@5.2.1", "express@5.3.0", "express@4.22.3"):
         assert label in result.output
 
 
 @pytest.mark.parametrize(
     ("entry", "message"),
     [
-        ("express-latest@^5.2", "must be an exact x.y.z version"),
-        ("express-latest@5.2.x", "must be an exact x.y.z version"),
-        ("express-latest@5.2", "must be an exact x.y.z version"),
-        ("express-latest@latest", "must be an exact x.y.z version"),
-        ("express-latest@5.2;rm -rf /", "must be an exact x.y.z version"),
-        ("express@1.0.0", "stack 'express' does not accept a framework version"),
+        ("express@^5.2", "must be an exact x.y.z version"),
+        ("express@5.2.x", "must be an exact x.y.z version"),
+        ("express@5.2", "must be an exact x.y.z version"),
+        ("express@latest", "must be an exact x.y.z version"),
+        ("express@5.2;rm -rf /", "must be an exact x.y.z version"),
+        ("gin@1.0.0", "stack 'gin' does not accept a framework version"),
     ],
 )
 def test_run_rejects_a_bad_stack_version_before_anything_runs(entry: str, message: str) -> None:

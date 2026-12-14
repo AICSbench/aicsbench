@@ -1,10 +1,10 @@
 id: ruby-native
 language: ruby
-language_version: "3.4.3"
+language_version: "4.0.10"
 framework: ruby-native
-framework_version: "3.4.3"
-description: Native Ruby 3.4.3 with standard library TCPServer HTTP handling and PostgreSQL.
-image: ruby:3.4.3-bookworm
+framework_version: "4.0.10"
+description: Native Ruby 4.0.10 with standard library TCPServer HTTP handling and PostgreSQL.
+image: ruby:4.0.10-bookworm
 environment_notes: |
   - Native Ruby without a web framework: build the HTTP/1.1 server and routing directly
     using Ruby's standard library (`socket`/`TCPServer` with multi-threaded request

@@ -1,9 +1,9 @@
 id: php-native
 language: php
-language_version: "8.5.12"
+language_version: "8.6.0"
 framework: php-native
-framework_version: "8.5.12"
-description: Native PHP 8.5.12 without a web framework, using the built-in HTTP server and PDO PostgreSQL.
+framework_version: "8.6.0"
+description: Native PHP 8.6.0 without a web framework, using the built-in HTTP server and PDO PostgreSQL.
 dockerfile: php-native/Dockerfile
 build_context: php-native/
 workdir: /workspace

@@ -1,5 +1,5 @@
 FROM composer:2.9.5 AS composer
-FROM php:8.5.12-cli-bookworm
+FROM php:8.6.0-cli-bookworm
 
 RUN apt-get update -qq \
  && apt-get install -y -qq --no-install-recommends git unzip libicu-dev libonig-dev libpq-dev \

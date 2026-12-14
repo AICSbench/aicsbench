@@ -1,4 +1,4 @@
-FROM php:8.5.12-cli-bookworm
+FROM php:8.6.0-cli-bookworm
 
 RUN apt-get update -qq \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends \

@@ -1,15 +1,15 @@
 id: nestjs
 language: typescript
-language_version: "5.8.3"
+language_version: "7.0.2"
 framework: nestjs
-framework_version: "11.2.11"
+framework_version: "12.6.3"
 description: NestJS with TypeScript, Node.js and PostgreSQL.
-image: node:22.11.0-bookworm-slim
+image: node:26.15.0-bookworm-slim
 environment_notes: |
-  - The starter package.json includes NestJS 11.2.11 and TypeScript 5.8.3.
-  - PostgreSQL 16 runs at postgres:5432. Use DATABASE_URL for the connection.
+  - The starter package.json includes NestJS 12.6.3 and TypeScript 7.0.2.
+  - PostgreSQL 18.7 runs at postgres:5432. Use DATABASE_URL for the connection.
 setup_commands:
-  - [sh, -lc, "npm init -y && npm install --no-audit --no-fund --save-exact @nestjs/core@11.2.11 @nestjs/common@11.2.11 @nestjs/platform-express@11.2.11 reflect-metadata@0.2.2 rxjs@7.8.2 typescript@5.8.3"]
+  - [sh, -lc, "npm init -y && npm install --no-audit --no-fund --save-exact @nestjs/core@12.6.3 @nestjs/common@12.6.3 @nestjs/platform-express@12.6.3 reflect-metadata@0.2.2 rxjs@7.8.2 typescript@7.0.2"]
 env:
   DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
 version_probes:
@@ -18,7 +18,7 @@ version_probes:
   node: [sh, -lc, "node -p process.versions.node"]
 services:
   - name: postgres
-    image: postgres:16.4-alpine
+    image: postgres:18.7-alpine
     env: {POSTGRES_USER: bench, POSTGRES_PASSWORD: bench, POSTGRES_DB: bench}
     ports: [5432]
     healthcheck: [pg_isready, -U, bench]

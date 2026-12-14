@@ -1,3 +1,3 @@
-FROM ruby:3.4.3-bookworm
+FROM ruby:4.0.10-bookworm
 
-RUN gem install rails --version 8.0.2 --no-document
+RUN gem install rails --version 8.1.4.1 --no-document
