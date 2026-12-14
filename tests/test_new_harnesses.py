@@ -135,7 +135,7 @@ def test_vibe_image_layer_pins_and_checksums_its_installer() -> None:
     assert "https://astral.sh/uv/0.13.13/install.sh" in install
     assert "sha256sum -c -" in install
     assert "--python 3.14" in install
-    assert "mistral-vibe==3.2.1" in install
+    assert "mistral-vibe==3.2.3" in install
 
 
 # -- protocol selection ------------------------------------------------------

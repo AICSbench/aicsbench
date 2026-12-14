@@ -67,7 +67,7 @@ class AmpAdapter(CliAgentAdapter):
     name = "amp"
     display_name = "Amp"
     executable = "amp"
-    cli_version: ClassVar[str] = "0.0.1795276835-g0feb0c"
+    cli_version: ClassVar[str] = "0.0.1797249645-g0a715d"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

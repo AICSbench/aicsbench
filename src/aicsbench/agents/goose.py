@@ -75,7 +75,7 @@ class GooseAdapter(CliAgentAdapter):
     name = "goose"
     display_name = "Goose"
     executable = "goose"
-    cli_version: ClassVar[str] = "1.61.1"
+    cli_version: ClassVar[str] = "1.63.0"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

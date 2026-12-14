@@ -66,7 +66,7 @@ class CopilotAdapter(CliAgentAdapter):
     name = "copilot"
     display_name = "GitHub Copilot CLI"
     executable = "copilot"
-    cli_version: ClassVar[str] = "1.0.121"
+    cli_version: ClassVar[str] = "1.0.125"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

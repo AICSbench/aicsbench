@@ -93,7 +93,7 @@ class CodeBuddyAdapter(CliAgentAdapter):
     name = "codebuddy"
     display_name = "CodeBuddy CLI"
     executable = "codebuddy"
-    cli_version: ClassVar[str] = "2.189.0"
+    cli_version: ClassVar[str] = "2.191.1"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

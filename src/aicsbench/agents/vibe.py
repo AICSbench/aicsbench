@@ -101,7 +101,7 @@ class VibeAdapter(CliAgentAdapter):
     name = "vibe"
     display_name = "Mistral Vibe"
     executable = "vibe"
-    cli_version: ClassVar[str] = "3.2.1"
+    cli_version: ClassVar[str] = "3.2.3"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(
