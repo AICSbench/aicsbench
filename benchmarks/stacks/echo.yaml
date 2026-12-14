@@ -1,0 +1,26 @@
+id: echo
+language: go
+language_version: "1.27.5"
+framework: echo
+framework_version: "5.5.0"
+description: Echo HTTP APIs on Go with PostgreSQL.
+image: golang:1.27.5-bookworm
+environment_notes: |
+  - A Go module with Echo v5 is initialized. Use github.com/labstack/echo/v5, not the v4 import path.
+  - Build the binary while you work so start.sh can run it offline.
+  - PostgreSQL 18.7 runs at postgres:5432. Use DATABASE_URL for the connection.
+setup_commands:
+  - [sh, -ec, "go mod init benchmark.local/app && go get github.com/labstack/echo/v5@v5.5.0"]
+env:
+  GOPATH: /home/agent/go
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+version_probes:
+  language: [sh, -ec, "version=$(go env GOVERSION); echo \"${version#go}\""]
+  framework: [sh, -ec, "version=$(go list -m -f '{{.Version}}' github.com/labstack/echo/v5); echo \"${version#v}\""]
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env: {POSTGRES_USER: bench, POSTGRES_PASSWORD: bench, POSTGRES_DB: bench}
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources: {cpus: 2, memory: 4g}

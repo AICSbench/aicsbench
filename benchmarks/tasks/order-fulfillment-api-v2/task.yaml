@@ -120,6 +120,17 @@ supported_stacks:
   - aspnet-core
   - axum
   - nestjs
+  - gin
+  - echo
+  - fiber
+  - laravel-go
+  - actix-web
+  - rocket
+  - flask
+  - django-rest-framework
+  - quarkus
+  - fastify
+  - hono
   - php-native
   - go-native
   - python-native

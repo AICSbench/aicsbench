@@ -166,6 +166,17 @@ the API tasks do not need. Its image pins `laravel-rust` with a committed
 starter app. Like `laravel13-boost`, it starts from a scaffold, so compare it
 separately from the empty-folder `axum` stack.
 
+The API catalog also includes `gin`, `echo`, `fiber`, `actix-web`, `rocket`,
+`flask`, `django-rest-framework`, `quarkus`, `fastify`, and `hono`. These stacks
+pin their web framework and use PostgreSQL 18.7. They are available on
+`url-shortener-api`, `task-management-api`, `order-fulfillment-api-v2`, and
+`tenant-vault-implicit`.
+
+The `laravel-go` stack is available on those same tasks. It uses the official
+Laravel for Go 0.3.0 beta starter on Go 1.27.5 with PostgreSQL 18.7. It keeps
+the starter's agent guidance and skips the Inertia frontend build. Compare it
+separately from stacks that start without an application scaffold.
+
 The `*-native` stacks (`php-native`, `go-native`, `python-native`,
 `javascript-native`, `typescript-native`, `rust-native`, `ruby-native`,
 `java-native`, and `csharp-native`) benchmark each language without a web
@@ -177,7 +188,7 @@ and are enabled on `url-shortener-api`, `task-management-api`,
 
 ### Security scoring
 
-The `tenant-vault-implicit` task benchmarks security across all 28 shipped
+The `tenant-vault-implicit` task benchmarks security across all 39 shipped
 stacks (including all 9 `*-native` stacks) using 14 functional tests and 49
 runtime OWASP API Top 10 DAST exploit tests covering 20 CWEs, without prompting
 the agent for security rules explicitly. Pass `--security-scan` to `aicsbench

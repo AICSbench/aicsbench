@@ -75,7 +75,7 @@ def test_plan_runs_versions_of_one_stack_side_by_side(settings: PlatformSettings
 
 def test_plan_rejects_unsupported_stack(settings: PlatformSettings, tmp_path: Path) -> None:
     (tmp_path / "go.yaml").write_text(
-        "id: gin\nlanguage: go\nlanguage_version: '1.23'\nframework: gin\n"
+        "id: test-unsupported\nlanguage: go\nlanguage_version: '1.23'\nframework: gin\n"
         "framework_version: '1.10'\nimage: golang:1.23.3\n"
     )
     s = settings.model_copy(update={"stacks_dir": tmp_path})
@@ -83,7 +83,12 @@ def test_plan_rejects_unsupported_stack(settings: PlatformSettings, tmp_path: Pa
         from aicsbench.orchestrator.plan import build_plan
 
         cat = SpecCatalog(s)
-        build_plan(config(stacks=["gin"]), cat.get_task("task-management-api"), cat.stacks(), "r1")
+        build_plan(
+            config(stacks=["test-unsupported"]),
+            cat.get_task("task-management-api"),
+            cat.stacks(),
+            "r1",
+        )
 
 
 def test_preflight_reports_unregistered_agents(settings: PlatformSettings) -> None:

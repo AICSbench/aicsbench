@@ -1,0 +1,43 @@
+id: laravel-go
+language: go
+language_version: "1.27.5"
+framework: laravel-go
+framework_version: "0.3.0"
+description: Laravel for Go 0.3.0 (beta) with the official starter and PostgreSQL.
+image: golang:1.27.5-bookworm
+environment_notes: |
+  - The official Laravel for Go v0.3.0 starter is in the project directory with its pinned go.mod and go.sum.
+    Read AGENTS.md and .agents/skills/ for framework guidance. Skip npm and the Inertia frontend; this task only needs a JSON API.
+  - PostgreSQL 18.7 runs at postgres:5432. Use DATABASE_URL for the connection. Setup generates a local APP_KEY in .env.
+  - Build the binary while you work. In start.sh, run the built binary with migrate --force and then run it without arguments
+    to serve on 0.0.0.0:8000, using the provided SERVER_HOST and SERVER_PORT. No Laravel installer is needed.
+  - Laravel Go registers API routes under /api by default. For task paths that have no /api prefix, register them without
+    a prefix using the Bare route group in bootstrap/app.go.
+setup_commands:
+  - - sh
+    - -ec
+    - |
+      archive=$(mktemp)
+      trap 'rm -f "$archive"' EXIT
+      # Official laravel/go v0.3.0 starter, pinned to its commit and archive digest.
+      curl -fsSL --retry 3 -o "$archive" https://codeload.github.com/laravel/go/tar.gz/f04156e0c1a15fc3498be0d88fcff4e9c3b1f1e5
+      echo "bfc77920c4ea72b29f2f736695ae74e2865e6af57b69559693105939cc5250c0  $archive" | sha256sum -c -
+      tar -xzf "$archive" --strip-components=1
+      cp .env.example .env
+      go build -mod=readonly -o app .
+      ./app key:generate
+env:
+  GOPATH: /home/agent/go
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+  SERVER_HOST: 0.0.0.0
+  SERVER_PORT: "8000"
+version_probes:
+  language: [sh, -ec, "version=$(go env GOVERSION); echo \"${version#go}\""]
+  framework: [sh, -ec, "version=$(go list -m -f '{{.Version}}' go.laravel.com); echo \"${version#v}\""]
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env: {POSTGRES_USER: bench, POSTGRES_PASSWORD: bench, POSTGRES_DB: bench}
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources: {cpus: 2, memory: 4g}
