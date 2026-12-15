@@ -1,10 +1,10 @@
 id: go-native
 language: go
-language_version: "1.24.3"
+language_version: "1.27.5"
 framework: go-native
-framework_version: "1.24.3"
-description: Native Go 1.24.3 with standard library net/http and PostgreSQL.
-image: golang:1.24.3-bookworm
+framework_version: "1.27.5"
+description: Native Go 1.27.5 with standard library net/http and PostgreSQL.
+image: golang:1.27.5-bookworm
 environment_notes: |
   - Native Go without a web framework: use Go's standard library (`net/http`, including
     `http.ServeMux` method and path patterns, `encoding/json`, `database/sql`) for HTTP

@@ -61,7 +61,9 @@ _HARNESS_LABELS = {
 }
 _MODEL_LABELS = {"gpt-6-luna": "GPT-6 Luna"}
 _STACK_LABELS = {
+    "fastapi": "FastAPI",
     "fastapi-latest": "FastAPI",
+    "express": "Express",
     "express-latest": "Express",
     "laravel": "Laravel",
     "rails": "Rails",

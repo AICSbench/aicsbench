@@ -1200,7 +1200,7 @@
       "path": "/runs/run-verified-001/",
       "kind": "run",
       "title": "Claude Code vs Codex: Task Management REST API Benchmark",
-      "description": "Claude Code vs Codex: 4 of 5 trials passed in this Task Management REST API v2 benchmark across fastapi. Verified result.",
+      "description": "Claude Code vs Codex: 4 of 5 trials passed in this Task Management REST API v2 benchmark across FastAPI. Verified result.",
       "params": {
         "run_id": "run-verified-001",
         "task": "task-management-api",

@@ -81,7 +81,7 @@ functional_requirements:
     execution; they must not double-allocate, oversell, double-return or leave partial effects.
 
 technical_requirements:
-  - Use the provided PostgreSQL database via DATABASE_URL; do not hard-code credentials.
+  - Use the relational database provided by the stack. Read connection settings from the environment; do not hard-code credentials.
   - Use database transactions to preserve consistency and persist everything across server restarts.
   - >-
     Provide an executable start.sh in the project root. `sh start.sh` must apply pending migrations
@@ -110,16 +110,33 @@ prompt_template: |
 
 supported_stacks:
   - fastapi
-  - fastapi-latest
-  - laravel-postgres
+  - laravel
+  - laravel-boost
+  - codeigniter
+  - cakephp
+  - symfony
+  - yii
+  - slim
   - express
-  - express-latest
   - rails
   - go-chi
   - spring-boot
   - aspnet-core
   - axum
   - nestjs
+  - laravel-rust
+  - gin
+  - echo
+  - fiber
+  - laravel-go
+  - actix-web
+  - rocket
+  - salvo
+  - flask
+  - django-rest-framework
+  - quarkus
+  - fastify
+  - hono
   - php-native
   - go-native
   - python-native

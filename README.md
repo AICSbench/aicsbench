@@ -52,7 +52,7 @@ aicsbench submit --run RUN_ID [--dry-run | --out DIR] [--with-logs]  # submit a 
 aicsbench run --agents codex,claude:<model> --task task-management-api \
               --stacks fastapi,laravel --trials 5 --auth subscription --dry-run
 aicsbench run --agents codex:<model> --task task-management-api \
-              --stacks express-latest@5.2.1,express-latest@5.3.0 --dry-run
+              --stacks express@5.2.1,express@5.3.0 --dry-run
 aicsbench run --agents codex:<model> --task tenant-vault-implicit \
               --stacks fastapi,php-native --security-scan --dry-run
 aicsbench run --config examples/experiment.yaml --dry-run
@@ -123,17 +123,24 @@ as `aicsbench compare`. It binds only to `127.0.0.1`. On a server, forward its
 port from your Mac with `ssh -L 8765:127.0.0.1:8765 ubuntu@SERVER`, then open
 `http://127.0.0.1:8765` locally.
 
-The `fastapi-latest`, `express-latest`, and `laravel13-boost` stacks pin the
-newer runtime and framework versions used for the updated benchmark. The
-`laravel13-boost` stack provides a Laravel 13 starter project and installs
-Laravel Boost before the agent starts. Boost guidelines, skills, and MCP tools
-are available to supported agents. Setup time is outside the agent timer, and
-this stack starts from a scaffold; compare it separately from the empty-folder
-`laravel` (Laravel 11) baseline. For example:
+Stack definitions pin the runtime and primary framework to an exact version.
+They prefer the current LTS line where one exists, and a stable release otherwise.
+`laravel-go` and `laravel-rust` use pinned beta releases. The `laravel-boost`
+stack keeps its existing Laravel 13 starter, Boost guidance, skills, MCP tools,
+and MySQL. The plain `laravel` stack starts from a scaffold without Boost and
+uses PostgreSQL. Both set up the scaffold before the agent timer starts.
+
+For new runs, use `express`, `fastapi`, `laravel`, and `laravel-boost` in place
+of `express-latest`, `fastapi-latest`, `laravel-postgres`, and `laravel13-boost`.
+Recorded results keep their original stack IDs and versions. To resume a run
+whose stack ID was removed, use the checkout that started it and run
+`aicsbench resume RUN_ID` with the recorded run ID.
+
+To start a new run:
 
 ```bash
 aicsbench run --agents codex:gpt-6-luna --task task-management-api \
-              --stacks fastapi-latest,laravel13-boost,express-latest \
+              --stacks fastapi,laravel-boost,express \
               --trials 20 --auth subscription \
               --title "GPT-6 Luna: Task Management API Benchmark"
 ```
@@ -143,9 +150,9 @@ aicsbench run --agents codex:gpt-6-luna --task task-management-api \
 is saved when the run starts, survives `resume`, and is public if you submit
 the run. Leave it unset to let the results site generate a title.
 
-Stacks marked `@version` in `aicsbench stacks` (`express-latest`,
-`fastapi-latest` and `laravel13-boost`) take the framework version per run:
-`--stacks express-latest@5.2.1`, or the same `id@version` entry in an
+Stacks marked `@version` in `aicsbench stacks` (`express`,
+`fastapi` and `laravel-boost`) take the framework version per run:
+`--stacks express@5.2.1`, or the same `id@version` entry in an
 experiment config's `stacks`. The version must be exact (`x.y.z` with an
 optional pre-release tag such as `5.3.0-beta.1`); ranges such as `^5.2`,
 `5.2.x` or `5.2` are refused, and so is `@version` on any other stack. The
@@ -154,30 +161,37 @@ use the selected version. A trial of a version other than the stack's default
 is recorded as stack `<id>@<version>`, so `compare --by stack` shows each
 version as its own row; `--by framework` and `--by language` refuse to pool
 different versions of one framework or language. One run may hold several
-versions of one stack (`express-latest@5.2.1,express-latest@5.3.0`).
-`laravel13-boost` defaults to Laravel 13.43.0 with Boost 2.10.4 from the
+versions of one stack (`express@5.2.1,express@5.3.0`).
+`laravel-boost` defaults to Laravel 13.43.0 with Boost 2.10.4 from the
 13.11.0 starter, which needs `laravel/framework` 13.17.0 or later.
 
-The `laravel-rust` stack runs Laravel for Rust 0.1.2 (beta) on Rust 1.100.1
-with PostgreSQL 18.7. It starts from the official `laravel/rust` v0.1.2
+The `laravel-rust` stack runs Laravel for Rust 0.3.0 (beta) on Rust 1.100.1
+with PostgreSQL 18.7. It starts from the official `laravel/rust` v0.3.0
 starter app that `laravel new --rust` downloads, without the npm install
 the API tasks do not need. Its image pins `laravel-rust` with a committed
 `Cargo.lock` and prebuilds the dependencies, so setup only compiles the
-starter app. Like `laravel13-boost`, it starts from a scaffold, so compare it
+starter app. Like `laravel-boost`, it starts from a scaffold, so compare it
 separately from the empty-folder `axum` stack.
+
+All five shipped tasks support every stack in the catalog. Each trial uses
+the database supplied by its stack: MySQL for `laravel-boost` and PostgreSQL
+for the other stacks.
+
+The `laravel-go` stack uses the official
+Laravel for Go 0.3.0 beta starter on Go 1.27.5 with PostgreSQL 18.7. It keeps
+the starter's agent guidance and skips the Inertia frontend build. Compare it
+separately from stacks that start without an application scaffold.
 
 The `*-native` stacks (`php-native`, `go-native`, `python-native`,
 `javascript-native`, `typescript-native`, `rust-native`, `ruby-native`,
 `java-native`, and `csharp-native`) benchmark each language without a web
 framework, HTTP router package, or ORM. They use each runtime's standard
 library for HTTP serving and routing, backed by PostgreSQL 18.7 (allowing a
-minimal PostgreSQL driver where the standard library does not include one),
-and are enabled on `url-shortener-api`, `task-management-api`,
-`order-fulfillment-api-v2`, and `tenant-vault-implicit`.
+minimal PostgreSQL driver where the standard library does not include one).
 
 ### Security scoring
 
-The `tenant-vault-implicit` task benchmarks security across all 28 shipped
+The `tenant-vault-implicit` task benchmarks security across all 37 shipped
 stacks (including all 9 `*-native` stacks) using 14 functional tests and 49
 runtime OWASP API Top 10 DAST exploit tests covering 20 CWEs, without prompting
 the agent for security rules explicitly. Pass `--security-scan` to `aicsbench

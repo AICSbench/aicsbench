@@ -42,16 +42,14 @@ prompt_template: |
 
 supported_stacks:
   - fastapi
-  - fastapi-latest
   - laravel
-  - laravel13-boost
+  - laravel-boost
   - codeigniter
   - cakephp
   - symfony
   - yii
   - slim
   - express
-  - express-latest
   - rails
   - go-chi
   - spring-boot
@@ -59,6 +57,18 @@ supported_stacks:
   - axum
   - nestjs
   - laravel-rust
+  - gin
+  - echo
+  - fiber
+  - laravel-go
+  - actix-web
+  - rocket
+  - salvo
+  - flask
+  - django-rest-framework
+  - quarkus
+  - fastify
+  - hono
   - php-native
   - go-native
   - python-native

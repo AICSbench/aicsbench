@@ -1,0 +1,73 @@
+id: quarkus
+language: java
+language_version: "25.0.4.1"
+framework: quarkus
+framework_version: "3.40.2"
+description: Quarkus REST APIs on Java 25 with Maven and PostgreSQL.
+image: maven:3.9.16-eclipse-temurin-25@sha256:93b8a14ea2f412782e4e842651273b4d903e35cc496284f178fbbe2d67d00976
+environment_notes: |
+  - A Maven project pins Quarkus 3.40.2 with Quarkus REST Jackson and the PostgreSQL JDBC extension.
+  - Package the app while you work with mvn package. Have start.sh run the packaged app offline with
+    java -Dquarkus.http.host=0.0.0.0 -Dquarkus.http.port=8000 -jar target/quarkus-app/quarkus-run.jar.
+  - PostgreSQL 18.7 runs at postgres:5432. DATABASE_URL is a PostgreSQL URL, not a JDBC URL.
+    Convert it to JDBC configuration (URL plus separate credentials) and apply migrations before serving.
+setup_commands:
+  - - sh
+    - -ec
+    - |
+      cat > pom.xml <<'XML'
+      <project xmlns="http://maven.apache.org/POM/4.0.0">
+        <modelVersion>4.0.0</modelVersion>
+        <groupId>bench</groupId><artifactId>app</artifactId><version>1.0.0</version>
+        <properties>
+          <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+          <maven.compiler.release>25</maven.compiler.release>
+          <quarkus.version>3.40.2</quarkus.version>
+        </properties>
+        <dependencyManagement><dependencies>
+          <dependency>
+            <groupId>io.quarkus.platform</groupId><artifactId>quarkus-bom</artifactId>
+            <version>${quarkus.version}</version><type>pom</type><scope>import</scope>
+          </dependency>
+        </dependencies></dependencyManagement>
+        <dependencies>
+          <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-rest-jackson</artifactId></dependency>
+          <dependency><groupId>io.quarkus</groupId><artifactId>quarkus-jdbc-postgresql</artifactId></dependency>
+        </dependencies>
+        <build><plugins>
+          <plugin>
+            <groupId>io.quarkus.platform</groupId><artifactId>quarkus-maven-plugin</artifactId>
+            <version>${quarkus.version}</version><extensions>true</extensions>
+            <executions><execution><goals>
+              <goal>build</goal><goal>generate-code</goal><goal>generate-code-tests</goal>
+            </goals></execution></executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version>
+            <configuration><parameters>true</parameters></configuration>
+          </plugin>
+        </plugins></build>
+      </project>
+      XML
+env:
+  DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
+version_probes:
+  language:
+    - sh
+    - -ec
+    - >-
+      "$JAVA_HOME/bin/java" -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java\.version = //p'
+  framework:
+    - sh
+    - -ec
+    - |
+      mvn -B -q -Dstyle.color=never dependency:list \
+        -DincludeArtifactIds=quarkus-core -DoutputFile=/tmp/quarkus-deps.txt
+      sed -n 's/.*io\.quarkus:quarkus-core:jar:\([^:]*\):.*/\1/p' /tmp/quarkus-deps.txt
+services:
+  - name: postgres
+    image: postgres:18.7-alpine
+    env: {POSTGRES_USER: bench, POSTGRES_PASSWORD: bench, POSTGRES_DB: bench}
+    ports: [5432]
+    healthcheck: [pg_isready, -U, bench]
+resources: {cpus: 2, memory: 4g}

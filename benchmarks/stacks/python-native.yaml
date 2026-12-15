@@ -1,9 +1,9 @@
 id: python-native
 language: python
-language_version: "3.15.2"
+language_version: "3.15.3"
 framework: python-native
-framework_version: "3.15.2"
-description: Native Python 3.15.2 with standard library HTTP server and PostgreSQL.
+framework_version: "3.15.3"
+description: Native Python 3.15.3 with standard library HTTP server and PostgreSQL.
 dockerfile: python-native/Dockerfile
 build_context: python-native/
 workdir: /workspace

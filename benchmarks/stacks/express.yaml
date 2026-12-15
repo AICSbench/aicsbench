@@ -1,14 +1,20 @@
 id: express
 language: javascript
-language_version: "22"
+language_version: "26.15.0"
 framework: express
-framework_version: "4.21"
-description: Node.js 22 with Express, backed by PostgreSQL.
-image: node:22.11.0-bookworm-slim
+framework_version: "5.3.0"
+description: Node.js 26.15.0 and Express 5.3.0, backed by PostgreSQL 18.7.
+framework_version_param: true
+# A thin build on node:26.15.0-bookworm-slim that declares ARG FRAMEWORK_VERSION.
+dockerfile: express/Dockerfile
+build_context: express/
 workdir: /workspace
 environment_notes: |
-  - PostgreSQL 16 is running at host "postgres", port 5432. Its connection URL is in
+  - Express is installed in the starter package.json before you begin.
+  - PostgreSQL 18.7 is running at host "postgres", port 5432. Its connection URL is in
     the DATABASE_URL environment variable (postgresql://user:password@host:port/db).
+setup_commands:
+  - [sh, -lc, "npm init -y >/dev/null && npm install --no-audit --no-fund --save-exact \"express@$FRAMEWORK_VERSION\""]
 version_probes:
   language: [sh, -lc, "node -p process.versions.node"]
   framework: [sh, -lc, "node -p \"require('express/package.json').version\""]
@@ -16,10 +22,13 @@ env:
   DATABASE_URL: postgresql://bench:bench@postgres:5432/bench
 services:
   - name: postgres
-    image: postgres:16.4-alpine
+    image: postgres:18.7-alpine
     env:
       POSTGRES_USER: bench
       POSTGRES_PASSWORD: bench
       POSTGRES_DB: bench
     ports: [5432]
     healthcheck: [pg_isready, -U, bench]
+resources:
+  cpus: 2
+  memory: 4g

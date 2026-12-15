@@ -100,6 +100,22 @@ def test_run_metadata_changes_copy_not_run_identity(fixture_data: Path, tmp_path
         assert {"path": path, "label": "Claude Code on Laravel"} in pages[source]["links"]
 
 
+def test_run_descriptions_label_current_and_historical_stacks(tmp_path: Path) -> None:
+    data, out = tmp_path / "data", tmp_path / "out"
+    for run_id, suffix in (("run-current", ""), ("run-historical", "-latest")):
+        write_bundle(
+            data,
+            [
+                make_trial(run_id, 1, stack=f"express{suffix}"),
+                make_trial(run_id, 2, stack=f"fastapi{suffix}"),
+            ],
+        )
+    run_export(data, out)
+    pages = pages_of(out)
+    for run_id in ("run-current", "run-historical"):
+        assert "across Express, FastAPI" in pages[f"/runs/{run_id}/"]["description"]
+
+
 @pytest.mark.parametrize(
     ("run_id", "metadata", "message"),
     [

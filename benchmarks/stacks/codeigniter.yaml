@@ -1,16 +1,17 @@
 id: codeigniter
 language: php
-language_version: "8.5.12"
+language_version: "8.5.13"
 framework: codeigniter
-framework_version: "4.7.6"
-description: CodeIgniter 4 with PHP 8.5.12 and PostgreSQL.
-dockerfile: php-api/Dockerfile
+framework_version: "4.7.7"
+description: CodeIgniter 4 with PHP 8.5.13 and PostgreSQL.
+# CodeIgniter 4.7.7 requires laminas-escaper 2.18, which excludes PHP 8.6.
+dockerfile: php-api-85/Dockerfile
 environment_notes: |
   - The CodeIgniter app starter and pinned framework are installed in the workspace.
   - PostgreSQL 18.7 is available via DATABASE_URL. Configure CodeIgniter's Postgre driver from it.
   - Run migrations with php spark migrate and serve from public/.
 setup_commands:
-  - [sh, -ec, "composer create-project codeigniter4/appstarter /tmp/codeigniter-starter 4.7.6 --no-install --no-progress && cp -a /tmp/codeigniter-starter/. . && composer require codeigniter4/framework:4.7.6 --no-progress"]
+  - [sh, -ec, "composer create-project codeigniter4/appstarter /tmp/codeigniter-starter 4.7.7 --no-install --no-progress && cp -a /tmp/codeigniter-starter/. . && composer require codeigniter4/framework:4.7.7 --no-progress"]
 version_probes:
   language: [sh, -ec, "php -r 'echo PHP_VERSION;'"]
   framework: [sh, -ec, "php -r 'require \"vendor/autoload.php\"; echo Composer\\InstalledVersions::getPrettyVersion(\"codeigniter4/framework\");'"]

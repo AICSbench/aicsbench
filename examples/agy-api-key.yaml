@@ -25,7 +25,7 @@ agents:
   - agent: agy
     model: gemini-3.8-flash-medium
     # reasoning_effort: high
-stacks: [fastapi-latest]
+stacks: [fastapi]
 trials: 1   # raise for a real experiment
 # agy is API-key only: Subscription sign-in needs an interactive login
 # and a Linux keyring, which a fresh trial container does not have. A

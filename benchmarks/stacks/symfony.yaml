@@ -1,9 +1,9 @@
 id: symfony
 language: php
-language_version: "8.5.12"
+language_version: "8.6.0"
 framework: symfony
-framework_version: "8.2.0"
-description: Symfony with PHP 8.5.12 and PostgreSQL.
+framework_version: "7.4.26"
+description: Symfony with PHP 8.6.0 and PostgreSQL.
 dockerfile: php-api/Dockerfile
 environment_notes: |
   - Symfony FrameworkBundle and Runtime are installed in the workspace. Add an application kernel and HTTP entry point.
@@ -11,7 +11,7 @@ environment_notes: |
 setup_commands:
   - [composer, init, --name=aicsbench/url-shortener, --no-interaction]
   - [composer, config, allow-plugins.symfony/runtime, "true"]
-  - [composer, require, "symfony/framework-bundle:8.2.0", "symfony/runtime:8.2.0", --no-progress]
+  - [composer, require, "symfony/framework-bundle:7.4.26", "symfony/runtime:7.4.26", --no-progress]
 version_probes:
   language: [sh, -ec, "php -r 'echo PHP_VERSION;'"]
   framework: [sh, -ec, "php -r 'require \"vendor/autoload.php\"; echo Composer\\InstalledVersions::getPrettyVersion(\"symfony/framework-bundle\");'"]

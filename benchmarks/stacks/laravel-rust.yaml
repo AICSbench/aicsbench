@@ -2,27 +2,20 @@ id: laravel-rust
 language: rust
 language_version: "1.100.1"
 framework: laravel-rust
-framework_version: "0.1.2"
-description: Rust 1.100.1 and Laravel for Rust 0.1.2 (beta), backed by PostgreSQL 18.7.
-# Checked on 2026-12-01: laravel-rust 0.1.2 is the newest crate (rust-version 1.99),
-# laravel/rust v0.1.2 the newest starter app, Laravel CLI 0.3.0 the installer's
-# release, and Rust 1.100.1 the current stable toolchain. The image fetches the
-# starter that `laravel new --rust` downloads, without its npm install, pins
-# laravel-rust =0.1.2 with the committed Cargo.lock and prebuilds the dependencies.
+framework_version: "0.3.0"
+description: Rust 1.100.1 and Laravel for Rust 0.3.0 (beta), backed by PostgreSQL 18.7.
 dockerfile: laravel-rust/Dockerfile
 build_context: laravel-rust/
 workdir: /workspace
 environment_notes: |
-  - The Laravel for Rust starter app (laravel/rust v0.1.2) is in the current directory,
-    with laravel-rust pinned to =0.1.2 in Cargo.toml and Cargo.lock. Its dependencies
+  - The Laravel for Rust starter app (laravel/rust v0.3.0) is in the current directory,
+    with laravel-rust pinned to =0.3.0 in Cargo.toml and Cargo.lock. Its dependencies
     are already compiled. Read the framework guidance in AGENTS.md and .agents/skills/.
-    The Markdown docs for laravel-rust 0.1.2 are in /opt/laravel-rust-docs (start with
-    documentation.md); the published crate does not include the docs directory that
-    the skills' docs-path.sh script looks for.
+    The Markdown docs for laravel-rust 0.3.0 are in /opt/laravel-rust-docs (start with
+    documentation.md).
   - The `laravel` CLI is not installed and not needed: use `cargo run -- <command>`,
-    such as `cargo run -- migrate` or `cargo run -- route:list`. The starter's
-    React/Inertia frontend is not installed or built; these tasks only need the JSON
-    API, so skip npm.
+    such as `cargo run -- migrate` or `cargo run -- route:list`. Skip npm and the
+    starter's React/Inertia frontend build.
   - PostgreSQL 18.7 is running at host "postgres", port 5432. DB_CONNECTION and
     DATABASE_URL in the environment point at it and take precedence over .env.
   - SERVER_HOST=0.0.0.0 and SERVER_PORT=8000 are set, so the application's `serve`

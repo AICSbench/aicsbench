@@ -21,7 +21,9 @@ functional_requirements:
   - "A project or task that does not exist returns 404 with a JSON object body. A task id that exists but belongs to a different project also returns 404."
 
 technical_requirements:
-  - "Use the framework's idiomatic project layout and its ORM and migrations."
+  - >-
+    Use an idiomatic project layout. Use the framework's ORM and migration tools
+    when provided; otherwise use idiomatic database access and persistent schema migrations.
   - "Read database settings from the environment variables described below; do not hard-code them."
   - "Provide an executable start.sh in the project root. Run from the project root with sh start.sh, it must apply pending migrations and then serve the API in the foreground on 0.0.0.0:8000. It must work offline: install dependencies while you work, not in start.sh."
   - "Data must survive a restart of the server; the database may already contain records from earlier runs."
@@ -52,12 +54,33 @@ prompt_template: |
 
 supported_stacks:
   - fastapi
-  - fastapi-latest
   - laravel
-  - laravel13-boost
+  - laravel-boost
+  - codeigniter
+  - cakephp
+  - symfony
+  - yii
+  - slim
   - express
-  - express-latest
+  - nestjs
+  - rails
+  - go-chi
+  - spring-boot
+  - aspnet-core
+  - axum
   - laravel-rust
+  - gin
+  - echo
+  - fiber
+  - laravel-go
+  - actix-web
+  - rocket
+  - salvo
+  - flask
+  - django-rest-framework
+  - quarkus
+  - fastify
+  - hono
   - php-native
   - go-native
   - python-native

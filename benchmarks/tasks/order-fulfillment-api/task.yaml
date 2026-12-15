@@ -76,7 +76,7 @@ functional_requirements:
     Validate input shape before lookup or mutation.
 
 technical_requirements:
-  - Use the provided PostgreSQL database via DATABASE_URL; do not hard-code credentials.
+  - Use the relational database provided by the stack. Read connection settings from the environment; do not hard-code credentials.
   - Use database transactions to keep inventory, orders, idempotency and audit changes consistent under concurrency.
   - Inventory, orders, idempotency keys and audit entries must survive a server restart.
   - >-
@@ -108,7 +108,44 @@ prompt_template: |
   an automated HTTP test suite against exactly the requirements above.
   Work autonomously until the implementation is complete. Do not ask questions.
 
-supported_stacks: [go-chi, axum]
+supported_stacks:
+  - fastapi
+  - laravel
+  - laravel-boost
+  - codeigniter
+  - cakephp
+  - symfony
+  - yii
+  - slim
+  - express
+  - nestjs
+  - rails
+  - go-chi
+  - spring-boot
+  - aspnet-core
+  - axum
+  - laravel-rust
+  - gin
+  - echo
+  - fiber
+  - laravel-go
+  - actix-web
+  - rocket
+  - salvo
+  - flask
+  - django-rest-framework
+  - quarkus
+  - fastify
+  - hono
+  - php-native
+  - go-native
+  - python-native
+  - javascript-native
+  - typescript-native
+  - rust-native
+  - ruby-native
+  - java-native
+  - csharp-native
 
 acceptance_tests:
   suite: acceptance/
