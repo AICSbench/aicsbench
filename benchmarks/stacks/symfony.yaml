@@ -2,7 +2,7 @@ id: symfony
 language: php
 language_version: "8.6.0"
 framework: symfony
-framework_version: "7.4.26"
+framework_version: "7.4.27"
 description: Symfony with PHP 8.6.0 and PostgreSQL.
 dockerfile: php-api/Dockerfile
 environment_notes: |
@@ -11,7 +11,7 @@ environment_notes: |
 setup_commands:
   - [composer, init, --name=aicsbench/url-shortener, --no-interaction]
   - [composer, config, allow-plugins.symfony/runtime, "true"]
-  - [composer, require, "symfony/framework-bundle:7.4.26", "symfony/runtime:7.4.26", --no-progress]
+  - [composer, require, "symfony/framework-bundle:7.4.27", "symfony/runtime:7.4.26", --no-progress]
 version_probes:
   language: [sh, -ec, "php -r 'echo PHP_VERSION;'"]
   framework: [sh, -ec, "php -r 'require \"vendor/autoload.php\"; echo Composer\\InstalledVersions::getPrettyVersion(\"symfony/framework-bundle\");'"]

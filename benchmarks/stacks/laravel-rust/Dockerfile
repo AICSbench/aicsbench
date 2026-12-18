@@ -8,7 +8,7 @@ ARG STARTER_SHA256=1acc2649098ac1e56a4ab83673f2ab6a23db76d1da05a785c3618de5e32cf
 
 WORKDIR /opt/laravel-rust-starter
 
-COPY Cargo.lock /tmp/Cargo.lock
+COPY --chmod=644 Cargo.lock /tmp/Cargo.lock
 
 # The starter asks for laravel-rust "0.3" without a lockfile. Pin the framework
 # exactly and resolve every other crate from the committed Cargo.lock.
@@ -19,7 +19,8 @@ RUN curl -fsSL --retry 3 -o /tmp/starter.tar.gz \
  && rm /tmp/starter.tar.gz \
  && sed -i 's/^laravel-rust = { version = "0.3",/laravel-rust = { version = "=0.3.0",/' Cargo.toml \
  && grep -q '^laravel-rust = { version = "=0.3.0",' Cargo.toml \
- && mv /tmp/Cargo.lock Cargo.lock
+ && mv /tmp/Cargo.lock Cargo.lock \
+ && chmod -R a+rX /opt/laravel-rust-starter
 
 # The starter's writing-laravel-rust-apps skill reads Markdown docs from the
 # laravel-rust crate. Install the matching docs at a fixed path for agents.
