@@ -14,6 +14,12 @@ Checked against the pinned package 2.4.6 and its shipped config on 2026-12-06:
 * LiteLLM raises on an unknown model price before the tool loop runs, so the
   adapter sets ``MSWEA_COST_TRACKING=ignore_errors``. That keeps a custom model
   ID from aborting the run; it also means no cost figure exists for these runs.
+* mini 3.1.0 compacts the context by default and reads the model's context
+  window before the first request. LiteLLM cannot resolve a custom gateway
+  model ID, so that lookup would abort the run before it reaches the gateway.
+  The generated config therefore sets ``agent.context.context_class`` to
+  ``full``, sending the full history as 2.4.6 did; a long trial can exceed
+  the model's context limit, as it could under 2.4.6.
 * ``MSWEA_CONFIGURED=true`` stops the CLI from prompting for first-run setup.
   The adapter passes an explicit config file so the host's
   ``~/.config/mini-swe-agent`` is never read.
@@ -92,6 +98,8 @@ MINI_EXTRA_CONFIG = """\
 agent:
   step_limit: 0
   cost_limit: 0
+  context:
+    context_class: full
 model:
   cost_tracking: ignore_errors
 """

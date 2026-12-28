@@ -489,7 +489,7 @@ zero usage.
 ## Junie
 
 Select `junie` with an `endpoint` and an explicit model. The trial image
-installs Junie CLI **4231.3** from the pinned release archive and runs it
+installs Junie CLI **4327.12** from the pinned release archive and runs it
 headlessly with `--output-format json --skip-update-check`; a run prints one
 object with `sessionId`, `result`, `changes` and `llmUsage` (one entry per
 model role with `calls`, `cost`, `inputTokens`, `cacheInputTokens`,
@@ -926,7 +926,7 @@ Z.ai ZCode is a separate CLI from xKiro xKCode (`xkcode`).
 | Harness | Pin and headless mode | OpenCode Go session |
 | --- | --- | --- |
 | MiMo Code | `@mimo-ai/cli` `0.1.18`, `mimo run --format json` | Sends the trial ID as `x-opencode-session` in the generated model config |
-| jcode | `1.7.0` Linux release, `jcode run --json --no-update` | The CLI sends its own `x-opencode-session` for `opencode.ai` hosts; a proxy on a different domain does not get it automatically |
+| jcode | `1.12.0` Linux release, `jcode run --json --no-update` | The CLI sends its own `x-opencode-session` for `opencode.ai` hosts; a proxy on a different domain does not get it automatically |
 | Z.ai ZCode | CLI `0.18.0` built from source tag `v4.0.0` on Linux, `zcode --prompt ... --json --mode yolo` | Sends native `x-session-id`, which [OpenCode Go recognizes](https://opencode.ai/docs/go/#where-can-i-use-it) |
 
 MiMo Code and jcode reference the endpoint key by environment variable name.
@@ -1121,7 +1121,7 @@ commands were executed on the host with writable install roots; the mini
 probe is `mini --help`, since the CLI has no `--version`).
 
 **xKCode 2.5.2** was installed on the host at that exact version (npm
-`@xkiro/code@2.6.0`, Linux x64) and run through the adapter against the same
+`@xkiro/code@2.5.2`, Linux x64) and run through the adapter against the same
 local mock gateway, with a per-trial data directory under a fresh parent so no
 earlier login was reachable:
 

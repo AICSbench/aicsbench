@@ -326,6 +326,15 @@ def test_mini_config_selects_the_model_class_under_model(tmp_path: Path) -> None
     assert MARKER not in config
 
 
+def test_mini_config_keeps_the_full_context(tmp_path: Path) -> None:
+    """3.1.0 compacts by default, which needs a context window LiteLLM cannot
+    resolve for a custom gateway model; ``full`` restores 2.4.6 behaviour."""
+    adapter = MiniSweAgentAdapter({"wire_api": "chat"})
+    config = adapter.config(task(tmp_path, endpoint=CHAT))
+    assert "  context:\n    context_class: full\n" in config
+    assert config.index("agent:") < config.index("context_class") < config.index("model:")
+
+
 def test_mini_messages_wire_uses_anthropic_provider_and_root(tmp_path: Path) -> None:
     adapter = MiniSweAgentAdapter({"wire_api": "messages"})
     built = task(tmp_path, endpoint=ROOT)

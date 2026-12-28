@@ -307,6 +307,14 @@ def test_new_harness_gateway_route(tmp_path: Path, name: str, protocol: str, rou
         assert value in invocation
 
 
+@pytest.mark.parametrize("name", ["dsh", "kimi"])
+def test_gateway_image_layer_pins_a_supported_node(name: str) -> None:
+    """The pinned CLIs declare Node 24 engine ranges the default agent Node
+    (22.x) does not satisfy, so each layer pins its own Node."""
+    layer = default_registry.create(name).image_layer()
+    assert layer.node_version == "24.22.3"
+
+
 def test_kimi_keeps_session_usage_after_agent_is_terminated(tmp_path: Path) -> None:
     class TerminatedKimiRunner(StubRunner):
         def run(self, command: Any, *, timeout_seconds: int, **kw: Any) -> CommandResult:
