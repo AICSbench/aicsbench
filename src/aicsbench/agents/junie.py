@@ -108,7 +108,7 @@ class JunieAdapter(CliAgentAdapter):
     name = "junie"
     display_name = "Junie"
     executable = "junie"
-    cli_version: ClassVar[str] = "4231.3"
+    cli_version: ClassVar[str] = "4327.12"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

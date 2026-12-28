@@ -102,7 +102,7 @@ class MiniSweAgentAdapter(CliAgentAdapter):
     name = "mini"
     display_name = "mini-SWE-agent"
     executable = "mini"
-    cli_version: ClassVar[str] = "2.4.6"
+    cli_version: ClassVar[str] = "3.1.0"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

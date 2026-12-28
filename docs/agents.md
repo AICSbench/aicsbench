@@ -27,7 +27,7 @@ In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 | | Claude Code | Codex CLI | OpenCode | Amp |
 | --- | --- | --- | --- | --- |
 | Adapter name | `claude` | `codex` | `opencode` | `amp` |
-| Pinned version | `@anthropic-ai/claude-code@2.1.323` | `@openai/codex@0.167.2` | `opencode-ai@1.19.5` | `@ampcode/cli@0.0.1795276835-g0feb0c` |
+| Pinned version | `@anthropic-ai/claude-code@2.1.358` | `@openai/codex@0.180.0` | `opencode-ai@1.19.6` | `@ampcode/cli@0.0.1798416062-g12f8e3` |
 | Command | `claude --print --output-format json --permission-mode bypassPermissions --strict-mcp-config` | `codex exec --json --skip-git-repo-check --dangerously-bypass-approvals-and-sandbox --cd <workdir>` | `opencode run --format json --auto` | `amp --stream-json --executor local --execute <prompt>` |
 | Model | `--model <alias or id>` | `--model <id>` | `--model <provider>/<model>` (required form) | `--model <provider>/<model>`, or `--mode low\|medium\|high\|ultra` |
 | Reasoning effort | `--effort low\|medium\|high\|xhigh\|max` | `--config model_reasoning_effort="<level>"` | `--variant <variant>` (provider-specific) | `--effort <level>` |
@@ -37,7 +37,7 @@ In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 | | GitHub Copilot CLI | Kilo CLI | Cursor CLI |
 | --- | --- | --- | --- |
 | Adapter name | `copilot` | `kilo` | `cursor` |
-| Pinned version | `@github/copilot@1.0.121` | `@kilocode/cli@7.8.40` | Cursor CLI `2026.12.04-3564be9` (pinned download URL) |
+| Pinned version | `@github/copilot@1.0.129` | `@kilocode/cli@7.11.3` | Cursor CLI `2026.12.23-045d656` (pinned download URL) |
 | Command | `copilot -p <prompt> --output-format json --allow-all --no-ask-user --no-auto-update --disable-builtin-mcps --usage-output-file <file>` | `kilo run --format json --auto --pure` | `agent --print --output-format stream-json --force --trust --sandbox disabled --workspace <workdir>` |
 | Model | `--model <id>` | `--model <provider>/<model>` (required form) | `--model <id>` |
 | Reasoning effort | `--reasoning-effort <level>` | `--variant <variant>` (provider-specific) | parameterized `--model` only (for example `model[effort=high]`) |
@@ -47,7 +47,7 @@ In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 | | Pi | Qwen Code | Goose |
 | --- | --- | --- | --- |
 | Adapter name | `pi` | `qwen` | `goose` |
-| Pinned version | `@earendil-works/pi-coding-agent@1.8.0` | `@qwen-code/qwen-code@0.29.4` | Goose CLI `1.61.1` (pinned release tarball) |
+| Pinned version | `@earendil-works/pi-coding-agent@1.12.0` | `@qwen-code/qwen-code@0.33.1` | Goose CLI `1.64.0` (pinned release tarball) |
 | Command | `pi --mode json --print --no-session --no-extensions --no-mcp --no-skills --no-prompt-templates --no-context-files --no-approve --offline` | `qwen --bare --output-format stream-json --yolo --max-wall-time 120s` | `goose run --output-format json --no-session --quiet --no-profile --with-builtin developer` |
 | Model | `--model <provider>/<model>` (direct) or the endpoint's bare ID with `--provider bench` | `--model <id>` | `--model <id>` (always required) |
 | Reasoning effort | `--thinking off\|minimal\|low\|medium\|high\|xhigh\|max` | none (per-model provider config) | none |
@@ -57,7 +57,7 @@ In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 | | Junie | Trae Agent | CodeBuddy CLI |
 | --- | --- | --- | --- |
 | Adapter name | `junie` | `trae` | `codebuddy` |
-| Pinned version | Junie CLI `4231.3` (pinned release archive) | `trae-agent@0.1.0` (pinned git commit) | `@tencent-ai/codebuddy-code@2.189.0` |
+| Pinned version | Junie CLI `4327.12` (pinned release archive) | `trae-agent@0.1.0` (pinned git commit) | `@tencent-ai/codebuddy-code@2.192.0` |
 | Command | `junie --model custom:aicsbench --output-format json --skip-update-check --model-location <dir> --task <prompt>` | `trae-cli run <prompt> --config-file <file> --trajectory-file <file> --working-dir <dir> --console-type simple` | `codebuddy -p <prompt> --output-format stream-json -y --permission-mode bypassPermissions` |
 | Model | `--model custom:<profile>` (a generated profile) | the generated YAML's `models.<name>.model` | `--model <id>` (the generated `models.json` entry) |
 | Reasoning effort | `--effort <level>` (must be declared by the profile) | none | `--effort <level>` |
@@ -77,7 +77,7 @@ In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 | | Mistral Vibe | mini-SWE-agent | Cline CLI |
 | --- | --- | --- | --- |
 | Adapter name | `vibe` | `mini` | `cline` |
-| Pinned version | `mistral-vibe==3.2.1` (uv tool, Python 3.14) | `mini-swe-agent==2.4.6` (pinned wheel) | `cline@3.0.76` |
+| Pinned version | `mistral-vibe==3.2.9` (uv tool, Python 3.14) | `mini-swe-agent==3.1.0` (pinned wheel) | `cline@3.0.77` |
 | Command | `vibe -p <prompt> --output streaming --output-dir <dir> --auto-approve --max-turns <n>` | `mini -t <prompt> --yolo --exit-immediately -o <trajectory> --config mini.yaml --config <generated>` | `cline --json --yolo --data-dir <dir> --cwd <workdir> --retries <n>` |
 | Model | `--model <alias>` (the generated model's alias) | `-m openai/<model>` or `anthropic/<model>` | `--model <id>` (the generated profile's model) |
 | Reasoning effort | `--thinking <level>` | none | `--thinking none\|low\|medium\|high\|xhigh` |
@@ -87,7 +87,7 @@ In reports and comparisons the adapter name (`claude`, `codex`, `commandcode`,
 | | xKCode |
 | --- | --- |
 | Adapter name | `xkcode` |
-| Pinned version | `@xkiro/code@2.5.2` |
+| Pinned version | `@xkiro/code@2.6.0` |
 | Command | `xkcode --json --mode yolo --disallowed-tools "Agent WebFetch Skill mcp__node_repl__js" --cwd <workdir> -p <prompt>` |
 | Model | `defaultModelSelection.modelId` in a generated `provider_config.json` (the CLI has no `--model`) |
 | Reasoning effort | none (a custom model has no reasoning field) |
@@ -193,7 +193,7 @@ Notes:
 ## Command Code
 
 Select `commandcode` (or `commandcode:<model>` to pin the requested model).
-The trial image installs `command-code@1.91.1` and runs the CLI headlessly
+The trial image installs `command-code@1.100.3` and runs the CLI headlessly
 with JSONL output. Subscription runs use `~/.commandcode/auth.json` after
 `commandcode login`; API-key runs use `COMMAND_CODE_API_KEY`. Custom endpoints
 are not supported by this adapter.
@@ -206,7 +206,7 @@ unavailable. Errors before inference do not turn missing metrics into zeros.
 
 Select `amp` with a model (`amp:<provider>/<model>`) or a built-in mode
 (`amp:low`, `amp:medium`, `amp:high`, `amp:ultra`). The trial image installs
-`@ampcode/cli@0.0.1795276835-g0feb0c` and runs it in local execute mode with
+`@ampcode/cli@0.0.1798416062-g12f8e3` and runs it in local execute mode with
 `--stream-json`. Models use Amp's required `provider/model` form; a bare name
 goes to `--model` and is rejected by the CLI. A mode controls the model, system
 prompt and tool selection, and can route a run across several models, so it is
@@ -292,7 +292,7 @@ records that as unavailable, not as zero usage.
 ## GitHub Copilot CLI
 
 Select `copilot` (or `copilot:<model>` to pin the requested model). The trial
-image installs `@github/copilot@1.0.121` and runs it headlessly with
+image installs `@github/copilot@1.0.129` and runs it headlessly with
 `--output-format json`, `--allow-all`, `--no-ask-user`,
 `--disable-builtin-mcps` and `--usage-output-file`. `--allow-all` is the
 documented unattended permission mode; the trial container is the isolation
@@ -328,7 +328,7 @@ it unavailable with the model list in the note. `session.error`,
 ## Kilo CLI
 
 Select `kilo` (or `kilo:<provider>/<model>`). The trial image installs
-`@kilocode/cli@7.8.40` and runs `kilo run --format json --auto --pure`.
+`@kilocode/cli@7.11.3` and runs `kilo run --format json --auto --pure`.
 `--auto` approves tools the benchmark setup does not deny; `--pure` disables
 external plugins. The image sets `KILO_DISABLE_AUTOUPDATE=1` and
 `KILO_DISABLE_PROJECT_CONFIG=1`, so a workspace `kilo.json`/`.kilo` config
@@ -358,7 +358,7 @@ stderr fallback.
 ## Cursor CLI
 
 Select `cursor` (or `cursor:<model>`). The trial image installs the pinned
-Cursor CLI **2026.12.04-3564be9** from Cursor's published Linux package for
+Cursor CLI **2026.12.23-045d656** from Cursor's published Linux package for
 x86_64 and ARM64, outside the agent user's home, and runs
 `agent --print --output-format stream-json --force --trust --sandbox disabled
 --workspace <workdir>`. `--force` and `--trust` make print mode unattended; the
@@ -390,7 +390,7 @@ trial.
 ## Pi
 
 Select `pi` (or `pi:<provider>/<model>` for a direct run). The trial image
-installs `@earendil-works/pi-coding-agent@1.8.0` and runs it with
+installs `@earendil-works/pi-coding-agent@1.12.0` and runs it with
 `--mode json --print`, so the run is one-shot and stdout is a JSONL event
 stream. `--no-session`, `--no-extensions`, `--no-mcp`, `--no-skills`,
 `--no-prompt-templates`, `--no-context-files` and `--no-approve` keep a
@@ -424,7 +424,7 @@ already includes it. Cost is reported only when the provider returns one
 ## Qwen Code
 
 Select `qwen` (or `qwen:<model>`). The trial image installs
-`@qwen-code/qwen-code@0.29.4` and runs
+`@qwen-code/qwen-code@0.33.1` and runs
 `qwen --bare --output-format stream-json --yolo --max-wall-time 120s -p
 <prompt>`. `--bare` skips implicit discovery, so a generated project's
 `.qwen/settings.json`, `QWEN.md`, extensions, skills, MCP servers, hooks and
@@ -455,7 +455,7 @@ need no adjustment; cost is unavailable.
 ## Goose
 
 Select `goose` (or `goose:<model>`). The trial image installs Goose CLI
-**1.61.1** from the official release tarball (pinned tag, never `stable`, which
+**1.64.0** from the official release tarball (pinned tag, never `stable`, which
 moves) and runs `goose run --output-format json --no-session --quiet
 --no-profile --with-builtin developer -t <prompt>`. `--quiet` keeps the banner
 off stdout, `--no-session` writes no session file, `--no-profile` ignores the
@@ -558,7 +558,7 @@ reports a fatal limit.
 ## CodeBuddy CLI
 
 Select `codebuddy` with an `endpoint` and an explicit model. The trial image
-installs `@tencent-ai/codebuddy-code@2.189.0` and runs it headlessly with
+installs `@tencent-ai/codebuddy-code@2.192.0` and runs it headlessly with
 `-p --output-format stream-json -y --permission-mode bypassPermissions`.
 `CODEBUDDY_DISABLE_BACKGROUND_TASKS`, `CODEBUDDY_CODE_DISABLE_AUTO_MEMORY`,
 `CODEBUDDY_DISABLE_CRON` and `CODEBUDDY_SKIP_BUILTIN_MARKETPLACE` keep a
@@ -605,8 +605,8 @@ gateway model ID when using an endpoint. `endpoint.wire_api` defaults to
 
 | Adapter | Pinned CLI | `endpoint.wire_api` | Direct API key |
 | --- | --- | --- | --- |
-| `dsh` | `@deepseek-ai/dsh@0.2.2-rc.5` | `chat`, `responses`, `anthropic`, `gemini` | `DEEPSEEK_API_KEY` |
-| `kimi` | `@moonshot-ai/kimi-code@2.9.1` | `chat`, `responses`, `anthropic` | `KIMI_API_KEY` (Moonshot Platform) |
+| `dsh` | `@deepseek-ai/dsh@0.4.0-rc.1` | `chat`, `responses`, `anthropic`, `gemini` | `DEEPSEEK_API_KEY` |
+| `kimi` | `@moonshot-ai/kimi-code@2.11.1` | `chat`, `responses`, `anthropic` | `KIMI_API_KEY` (Moonshot Platform) |
 | `continue` | `@continuedev/cli@1.5.47` | `chat` | `OPENAI_API_KEY` |
 | `aider` | `aider-chat==0.86.2` | `chat` | `OPENAI_API_KEY` |
 
@@ -728,7 +728,7 @@ JSONL; the adapter parses the whole document.
 
 ## Mistral Vibe
 
-Select `vibe` (or `vibe:<model>`). The trial image installs Vibe **3.2.1**
+Select `vibe` (or `vibe:<model>`). The trial image installs Vibe **3.2.9**
 through its official `uv` path: the uv installer is fetched at a pinned version
 and checked against its published SHA-256, then `uv tool install --python 3.14`
 provisions an isolated interpreter. The tool environment and interpreter are
@@ -774,7 +774,7 @@ show this behavior.
 ## mini-SWE-agent
 
 Select `mini` (or `mini:<model>`). The trial image installs
-`mini-swe-agent==2.4.6` in its own virtualenv and runs `mini -t <prompt> --yolo
+`mini-swe-agent==3.1.0` in its own virtualenv and runs `mini -t <prompt> --yolo
 --exit-immediately -o <trajectory> --config mini.yaml --config <generated>`.
 The layer declares `python3` and `python3-venv` (the PHP stacks have neither)
 and sets `PIP_USER=0` on both pip calls, because some stacks export
@@ -811,7 +811,7 @@ run even when the process exits 0.
 
 ## Cline CLI
 
-Select `cline` (or `cline:<model>`). The trial image installs `cline@3.0.76`
+Select `cline` (or `cline:<model>`). The trial image installs `cline@3.0.77`
 and runs `cline --json --yolo --data-dir <dir> --cwd <workdir> --retries <n>`.
 `--json` prints one JSON object per line and `run_result` is terminal:
 `finishReason` (`completed` or `aborted`), `iterations`, `usage` and the model.
@@ -863,7 +863,7 @@ Select `xkcode` with an `endpoint` and an explicit model. xKiro is the gateway;
 xKCode is the coding agent, and its CLI speaks xKiro's own API by default, which
 is an interactive browser sign-in a trial container cannot complete. The adapter
 is therefore **endpoint-only**: there is no subscription path at all. The trial
-image installs `@xkiro/code@2.5.2` and runs `xkcode --json --mode yolo
+image installs `@xkiro/code@2.6.0` and runs `xkcode --json --mode yolo
 --disallowed-tools "Agent WebFetch Skill mcp__node_repl__js" --cwd <workdir>
 -p <prompt>`; a run prints one JSON object whose `response` is the agent's final
 message and whose `usage` counts the whole run. The image layer also installs
@@ -1121,7 +1121,7 @@ commands were executed on the host with writable install roots; the mini
 probe is `mini --help`, since the CLI has no `--version`).
 
 **xKCode 2.5.2** was installed on the host at that exact version (npm
-`@xkiro/code@2.5.2`, Linux x64) and run through the adapter against the same
+`@xkiro/code@2.6.0`, Linux x64) and run through the adapter against the same
 local mock gateway, with a per-trial data directory under a fresh parent so no
 earlier login was reachable:
 
