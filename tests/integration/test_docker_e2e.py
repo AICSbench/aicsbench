@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import base64
 import os
+import platform
 import shutil
 import subprocess
 from datetime import datetime, timezone
@@ -299,3 +300,33 @@ def test_reference_solution_passes_the_real_suite(
     [r] = list(o.store.iter_trials())
     assert r.status is TrialStatus.PASSED, (r.status, r.error, r.log_files)
     assert (r.metrics.quality.tests_passed.value or 0) >= minimum_tests
+
+
+@pytest.mark.skipif(
+    platform.machine() not in ("x86_64", "AMD64"),
+    reason="official musl Node builds exist only for x64",
+)
+def test_agent_layer_on_alpine_honours_the_node_pin() -> None:
+    """The Alpine branch installs the pinned Node from the official musl
+    build instead of silently using the distro package. Alpine 3.22 ships
+    Node 22, so a 24.22.3 layer can only pass if the pin was honoured."""
+    from aicsbench.environment.docker import agent_layer_dockerfile
+
+    layer = AgentImageLayer(
+        agent="nodepin",
+        cli_version="1",
+        requires=["node"],
+        node_version="24.22.3",
+        install_commands=['test "$(/opt/agent-node/bin/node --version)" = v24.22.3'],
+    )
+    dockerfile = agent_layer_dockerfile(
+        "alpine:3.22", layer, uid=1000, node_version="22.23.5", workdir="/workspace"
+    )
+    res = subprocess.run(
+        ["docker", "build", "-t", "aicsbench-test-alpine-node-pin", "-"],
+        input=dockerfile,
+        text=True,
+        capture_output=True,
+        timeout=600,
+    )
+    assert res.returncode == 0, res.stdout + res.stderr
