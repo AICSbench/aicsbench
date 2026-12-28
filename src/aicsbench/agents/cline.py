@@ -123,7 +123,7 @@ class ClineAdapter(CliAgentAdapter):
     name = "cline"
     display_name = "Cline CLI"
     executable = "cline"
-    cli_version: ClassVar[str] = "3.0.76"
+    cli_version: ClassVar[str] = "3.0.77"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

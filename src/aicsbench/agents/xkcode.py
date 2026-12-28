@@ -121,7 +121,7 @@ class XKcodeAdapter(CliAgentAdapter):
     name = "xkcode"
     display_name = "xKCode"
     executable = "xkcode"
-    cli_version: ClassVar[str] = "2.5.2"
+    cli_version: ClassVar[str] = "2.6.0"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

@@ -204,8 +204,9 @@ class DeepSeekHarnessAdapter(_GatewayCLI):
     name = executable = "dsh"
     display_name = "DeepSeek Harness"
     package = "@deepseek-ai/dsh"
-    cli_version = "0.2.2-rc.5"
-    node_version = "24.13.0"
+    cli_version = "0.4.0-rc.1"
+    # Declared engines.node is ^24.22.3 || >=26.13.1.
+    node_version = "24.22.3"
     key_env = "DEEPSEEK_API_KEY"
     default_url = "https://api.deepseek.com/v1"
     default_model = "deepseek-flash"
@@ -299,7 +300,9 @@ class KimiCodeAdapter(_SessionUsageCLI):
     name = executable = "kimi"
     display_name = "Kimi Code CLI"
     package = "@moonshot-ai/kimi-code"
-    cli_version = "2.9.1"
+    cli_version = "2.11.1"
+    # Declared engines.node is >=24.15.0; the default agent Node is 22.x.
+    node_version = "24.22.3"
     key_env = "KIMI_API_KEY"
     default_url = "https://api.moonshot.ai/v1"
     default_model = "kimi-k2.5"

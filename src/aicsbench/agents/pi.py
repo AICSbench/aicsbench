@@ -85,7 +85,7 @@ class PiAdapter(CliAgentAdapter):
     name = "pi"
     display_name = "Pi"
     executable = "pi"
-    cli_version: ClassVar[str] = "1.8.0"
+    cli_version: ClassVar[str] = "1.12.0"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(
@@ -109,8 +109,8 @@ class PiAdapter(CliAgentAdapter):
                 # Pi requires Node >=22.19, and the layer appends the agent Node
                 # to PATH, so a stack with an older Node can win at run time.
                 # Install with that Node and give the entry point an absolute
-                # shebang. --prefix is explicit: the Alpine branch symlinks the
-                # distro npm, whose global prefix is not /opt/agent-node.
+                # shebang. --prefix is explicit: the Alpine fallback symlinks
+                # the distro npm, whose global prefix is not /opt/agent-node.
                 "PATH=/opt/agent-node/bin:$PATH "
                 "npm install -g --prefix /opt/agent-node --no-audit --no-fund "
                 f"@earendil-works/pi-coding-agent@{self.cli_version} && "

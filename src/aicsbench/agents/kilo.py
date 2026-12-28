@@ -74,7 +74,7 @@ class KiloAdapter(CliAgentAdapter):
     name = "kilo"
     display_name = "Kilo CLI"
     executable = "kilo"
-    cli_version: ClassVar[str] = "7.8.40"
+    cli_version: ClassVar[str] = "7.11.3"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

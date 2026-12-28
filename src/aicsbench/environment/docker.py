@@ -163,16 +163,31 @@ def _package_install_script(packages: Sequence[str]) -> str:
 
 
 def _node_install_script(version: str) -> str:
+    # Official musl builds exist only for x64 and only for recent releases, so
+    # an Alpine base honours the pin where a musl build of it exists and falls
+    # back to the packaged Node elsewhere (arm64, older pins), saying so in
+    # the build log instead of silently ignoring the pin. The musl binary
+    # needs libstdc++, which a bare Alpine base does not carry.
     return (
         "set -e; "
-        "if command -v apk >/dev/null 2>&1; then "
-        # Official Node builds are glibc-only; Alpine gets its packaged Node.
-        f"apk add --no-cache -q nodejs npm && mkdir -p {AGENT_NODE_DIR}/bin && "
-        f"ln -sf $(command -v node) {AGENT_NODE_DIR}/bin/node && "
-        f"ln -sf $(command -v npm) {AGENT_NODE_DIR}/bin/npm; "
-        "else "
         'case "$(uname -m)" in x86_64) a=x64;; aarch64|arm64) a=arm64;; '
         '*) echo "unsupported arch $(uname -m)" >&2; exit 1;; esac; '
+        "if command -v apk >/dev/null 2>&1; then "
+        'if [ "$a" = x64 ] && apk add --no-cache -q libstdc++ && '
+        "curl -fsSL --retry 3 --connect-timeout 20 --max-time 600 "
+        f"https://nodejs.org/dist/v{version}/node-v{version}-linux-x64-musl.tar.gz "
+        f"| tar -xz -C /opt && mv /opt/node-v{version}-linux-x64-musl {AGENT_NODE_DIR} && "
+        f'test "$({AGENT_NODE_DIR}/bin/node --version)" = v{version}; then :; '
+        "else "
+        f"rm -rf /opt/node-v{version}-linux-x64-musl {AGENT_NODE_DIR}; "
+        "apk add --no-cache -q nodejs npm; "
+        f"mkdir -p {AGENT_NODE_DIR}/bin; "
+        f"ln -sf $(command -v node) {AGENT_NODE_DIR}/bin/node; "
+        f"ln -sf $(command -v npm) {AGENT_NODE_DIR}/bin/npm; "
+        f'echo "warning: no official musl Node v{version} build for $a; '
+        'using Alpine packaged Node $(node --version) instead of the pin" >&2; '
+        "fi; "
+        "else "
         "curl -fsSL --retry 3 --connect-timeout 20 --max-time 600 "
         f"https://nodejs.org/dist/v{version}/node-v{version}-linux-$a.tar.xz "
         f"| tar -xJ -C /opt && mv /opt/node-v{version}-linux-$a {AGENT_NODE_DIR}; fi"

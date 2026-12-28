@@ -86,7 +86,7 @@ class OpenCodeAdapter(CliAgentAdapter):
     name = "opencode"
     display_name = "OpenCode"
     executable = "opencode"
-    cli_version: ClassVar[str] = "1.19.5"
+    cli_version: ClassVar[str] = "1.19.6"
 
     def capabilities(self) -> AgentCapabilities:
         return AgentCapabilities(

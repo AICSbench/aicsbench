@@ -69,6 +69,12 @@ def test_agent_layer_dockerfile() -> None:
     assert text.startswith("FROM base@sha256:1\nUSER root\n")
     assert "git ca-certificates curl xz-utils" in text
     assert "node-v22.11.0-linux-$a.tar.xz" in text
+    # An Alpine base honours the pin from the official musl build where one
+    # exists, and only then falls back to the packaged Node, with a warning.
+    assert "node-v22.11.0-linux-x64-musl.tar.gz" in text
+    assert "apk add --no-cache -q libstdc++" in text
+    assert 'test "$(/opt/agent-node/bin/node --version)" = v22.11.0' in text
+    assert "no official musl Node v22.11.0 build" in text
     assert "ENV PATH=$PATH:/opt/agent-node/bin" in text
     assert "RUN echo install" in text
     assert text.rstrip().endswith("USER 1234\nWORKDIR /workspace")
